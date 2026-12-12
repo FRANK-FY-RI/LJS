@@ -93,19 +93,24 @@ The database schema is initialized automatically when the server starts, and SQL
 
 - Linux
 - `g++` with C++17 support
-- GNU Make
+- CMake (>= 3.16)
 - [IOI isolate](https://github.com/ioi/isolate)
 
-Build LJS with:
+Configure and build LJS with:
 
 ```bash
-make
+cmake -S . -B build
+cmake --build build
 ```
+
+This produces `build/LJS_server` (server) and `build/LJS` (client).
 
 Delete build artifacts with:
 
 ```bash
-make clean
+cmake --build build --target clean
+# Or remove the build directory completely:
+rm -rf build
 ```
 
 ## Usage
@@ -117,7 +122,7 @@ Because LJS uses a client-server model, the server must be running before submit
 Run the server:
 
 ```bash
-./LJS
+./build/LJS_server
 ```
 
 ### 2. Run a Solution (Client)
@@ -125,9 +130,9 @@ Run the server:
 In a separate terminal, test a solution against the public example test cases:
 
 ```bash
-./client run <lab number> <problem number> <solution file.cpp>
+./build/LJS run <lab number> <problem number> <solution file.cpp>
 # Example:
-./client run 1 1 prob_1.cpp
+./build/LJS run 1 1 prob_1.cpp
 ```
 
 ### 3. Submit a Solution (Client)
@@ -135,7 +140,7 @@ In a separate terminal, test a solution against the public example test cases:
 Submit the solution for evaluation:
 
 ```bash
-./client submit <lab number> <problem number> <solution file.cpp>
+./build/LJS submit <lab number> <problem number> <solution file.cpp>
 ```
 
 The server must remain running while submissions are processed.
@@ -144,7 +149,7 @@ The server must remain running while submissions are processed.
 
 - Language: C++17
 - Platform: Linux
-- Build: GNU Make
+- Build: CMake
 - Concurrency: [Thread-Pool](https://github.com/FRANK-FY-RI/Thread-Pool) and [MPMC Concurrent Job Queue](https://github.com/FRANK-FY-RI/Concurrent-queues)
 - Networking/IPC: POSIX UNIX Domain Sockets (`AF_UNIX`)
 - Process Management: `fork()`, `exec*()`, `waitpid()`, `dup2()`
