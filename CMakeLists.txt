@@ -31,3 +31,41 @@ add_executable(LJS
 )
 target_include_directories(LJS PRIVATE include)
 target_compile_options(LJS PRIVATE -Wall -Wextra)
+
+# Unit tests
+enable_testing()
+find_package(GTest REQUIRED)
+
+add_executable(test_procUtils
+    tests/unit/test_procUtils.cpp
+    src/process_utils.cpp
+)
+target_include_directories(test_procUtils PRIVATE include)
+target_compile_options(test_procUtils PRIVATE -Wall -Wextra)
+target_link_libraries(test_procUtils PRIVATE GTest::gtest_main Threads::Threads)
+add_test(NAME test_procUtils COMMAND test_procUtils)
+
+add_executable(test_sandbox
+    tests/unit/test_sandbox.cpp
+    src/isolate_utils.cpp
+    src/process_utils.cpp
+)
+target_include_directories(test_sandbox PRIVATE include)
+target_compile_options(test_sandbox PRIVATE -Wall -Wextra)
+target_link_libraries(test_sandbox PRIVATE GTest::gtest_main Threads::Threads)
+add_test(NAME test_sandbox COMMAND test_sandbox)
+
+add_executable(test_judge
+    tests/unit/test_judge.cpp
+    src/judge.cpp
+    src/isolate_utils.cpp
+    src/process_utils.cpp
+    src/database/database.cpp
+    src/database/table.cpp
+)
+target_include_directories(test_judge PRIVATE include)
+target_compile_options(test_judge PRIVATE -Wall -Wextra)
+target_link_libraries(test_judge PRIVATE sqlite3 GTest::gtest_main Threads::Threads ${CMAKE_DL_LIBS})
+add_test(NAME test_judge COMMAND test_judge)
+
+set_tests_properties(test_procUtils test_sandbox test_judge PROPERTIES LABELS "unit")
