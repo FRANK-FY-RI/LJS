@@ -62,7 +62,7 @@ inline void error_msg(int cfd, Verdict status) {
             msg = static_cast<std::string>("\033[91mProgram exited with exit code ")
             + std::to_string(-exitcode) + static_cast<std::string>("\033[0m\n");     
         }
-        else msg = (std::string)"\033[91m" + strsignal(std::stoi(exitsig)) + static_cast<std::string>("\033[0m\n");
+        else msg = (std::string)"\033[91m" + strsignal(exitcode) + static_cast<std::string>("\033[0m\n");
         send_client(cfd, msg);
     }
     else if(status == Verdict::PROCESS_ERROR) {

@@ -94,11 +94,14 @@ Verdict Isolate::isolate_cleanup() {
         const_cast<char*>(box_init.c_str()),
         NULL
     };
-    free_box_ids.push(std::stoi(box_id));
-    return new_process(
+    Verdict cleanup_status = new_process(
         "/usr/local/bin/isolate",
         args.data(), -1, STDOUT_FILENO, STDERR_FILENO
     );
+
+    if(cleanup_status == Verdict::SUCCESS) free_box_ids.push(std::stoi(box_id));
+
+    return cleanup_status;
 }
 
 
