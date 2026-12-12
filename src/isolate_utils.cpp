@@ -44,6 +44,7 @@ Verdict Isolate::isolate_init() {
     }; 
     status = new_process("/usr/local/bin/isolate", init_args.data(), -1, STDOUT_FILENO, STDERR_FILENO);
     if(status == Verdict::SUCCESS) is_active = true;
+    else free_box_ids.push(curr_box);
     return status;
 }
 
@@ -86,6 +87,7 @@ Verdict Isolate::isolate_run(
 
 //Isolate cleanup
 Verdict Isolate::isolate_cleanup() {
+    if(is_active == false) return Verdict::SUCCESS;
     std::string box_init = "--box-id=" + box_id;
     std::vector<char*> args = {
         (char*)"isolate",
