@@ -1,16 +1,6 @@
-LJS
-sol*
 Lab*
-client
-test
-a.out
-fact*
-compiler_bomb.cpp
-*.o
 test*.cpp
-tests/Stress_test_list.md
-sqlite_test/
-show_table*
 LJS.db
 code_storage/
 examples/
+build/
