@@ -1,41 +1,38 @@
+#include <cerrno>
+#include <cstring>
 #include <iostream>
 #include <signal.h>
 #include <vector>
 #include "../include/socket.hpp"
+#include "../include/transmission_protocol.hpp"
 #include "../include/threadpool/threadpool.hpp"
 #include "../include/judge.hpp"
 #include "../include/verdict.hpp"
 
 
 void new_connection(ClientContext client, const LJSdatabase& database) {
-    if(send_client(client.cfd, "\033[36mJudging...\033[0m\n") == Verdict::FAILURE) return;
-    char buf[MAXDATASIZE+1];
-    int bytes_read;
-    std::string msg;
-    while((bytes_read = recv(client.cfd, buf, MAXDATASIZE, 0)) > 0) {
-        buf[bytes_read] = '\0';
-        msg += buf;
+    if(send_client(client.cfd, "\033[36mJudging...\033[0m\n") != Verdict::SUCCESS) {
+        close(client.cfd);
+        return;
     }
-    if(bytes_read == -1) {
+
+    std::string payload;
+    if(recvProtocol(client.cfd, payload) != Verdict::SUCCESS) {
         perror("recv");
         close(client.cfd);
         return;
     }
 
-    std::string temp;
-    std::vector<std::string> argv;
-    bool got_cwd = true;
-    for(auto it:msg) {
-        if(it == '\n') {
-            if(got_cwd) {
-                client.cwd = temp;
-                got_cwd = false;
-            }
-            else argv.emplace_back(temp);
-            temp.clear();
-        }
-        else temp += it;
+    std::vector<std::string> decoded;
+    if(Decoder(payload, decoded) != Verdict::SUCCESS || decoded.empty()) {
+        send_client(client.cfd, "Invalid request\n");
+        std::cout<<"Connection Ended\n";
+        close(client.cfd);
+        return;
     }
+
+    client.cwd = std::move(decoded[0]);
+    std::vector<std::string> argv(decoded.begin() + 1, decoded.end());
 
     auto request_error = validate_request(argv);
     if(request_error) {

@@ -1,6 +1,9 @@
 #include "../include/socket.hpp"
+#include "../include/transmission_protocol.hpp"
+#include <cstring>
 #include <unistd.h>
 #include <iostream>
+#include <vector>
 #include "../include/config.hpp"
 
 bool isAlphaNumeric(const std::string& s) noexcept {
@@ -77,40 +80,31 @@ int main(int argc, char *argv[]) {
 
     std::cout<<"connection established\n";
 
-    // send client's working directory
+    // encode and send client's working directory and arguments
     char cwd[MAX_PATH];
     if(getcwd(cwd, sizeof(cwd)) == nullptr) {
         perror("getcwd");
         close(sfd);
         return 1;
     }
-    std::string cwd_msg = std::string(cwd) + '\n';
-    ssize_t bytes_sent = send(sfd, cwd_msg.c_str(), cwd_msg.size(), 0);
-    if(bytes_sent == -1) {
-        perror("send");
-        close(sfd);
-        return 1;
+
+    std::vector<std::string> request;
+    request.emplace_back(cwd);
+    for(int i = 1; i<argc; i++) {
+        request.emplace_back(argv[i]);
     }
-    if(static_cast<size_t>(bytes_sent) != cwd_msg.size()) {
-        perror("partial send");
+
+    std::string payload;
+    if(Encoder(request, payload) != Verdict::SUCCESS) {
+        std::cerr<<"Failed to encode request\n";
         close(sfd);
         return 1;
     }
 
-    //send the arguments to the judge
-    for(int i = 1; i<argc; i++) { 
-        std::string msg = static_cast<std::string>(argv[i]) + '\n';
-        ssize_t bytes_sent = send(sfd, msg.c_str(), msg.size(), 0);
-        if(bytes_sent == -1) {
-            perror("send");
-            close(sfd);
-            return 1;
-        }
-        if(static_cast<size_t>(bytes_sent) != msg.size()) {
-            perror("partial send");
-            close(sfd);
-            return 1;
-        }
+    if(sendProtocol(sfd, payload) != Verdict::SUCCESS) {
+        perror("send");
+        close(sfd);
+        return 1;
     }
 
     shutdown(sfd, SHUT_WR);

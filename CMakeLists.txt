@@ -15,6 +15,8 @@ target_include_directories(sqlite3 PUBLIC third_party/sqlite3)
 # Server executable
 add_executable(LJS_server
     src/LJS_server.cpp
+    src/socket.cpp
+    src/transmission_protocol.cpp
     src/isolate_utils.cpp
     src/process_utils.cpp
     src/judge.cpp
@@ -28,6 +30,8 @@ target_link_libraries(LJS_server PRIVATE sqlite3 Threads::Threads ${CMAKE_DL_LIB
 # Client executable
 add_executable(LJS
     src/LJS_client.cpp
+    src/socket.cpp
+    src/transmission_protocol.cpp
 )
 target_include_directories(LJS PRIVATE include)
 target_compile_options(LJS PRIVATE -Wall -Wextra)
@@ -58,6 +62,7 @@ add_test(NAME test_sandbox COMMAND test_sandbox)
 add_executable(test_judge
     tests/unit/test_judge.cpp
     src/judge.cpp
+    src/socket.cpp
     src/isolate_utils.cpp
     src/process_utils.cpp
     src/database/database.cpp
