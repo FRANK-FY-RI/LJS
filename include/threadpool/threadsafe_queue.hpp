@@ -18,12 +18,14 @@ class threadsafe_queue {
     mutable std::mutex mt;
     std::condition_variable cv;
     std::atomic<bool> closed{false};
+    size_t max_size{0};
     using guard_type = std::lock_guard<std::mutex>;
 public:
-    threadsafe_queue()=default;
+    explicit threadsafe_queue(size_t max_capacity = 0) : max_size(max_capacity) {}
     threadsafe_queue(const threadsafe_queue& other) {
         guard_type guard(other.mt);
         q = other.q;
+        max_size = other.max_size;
     }
     threadsafe_queue& operator=(const threadsafe_queue&)=delete; 
     threadsafe_queue(threadsafe_queue&&)=delete;
@@ -35,6 +37,15 @@ public:
         guard_type guard(mt);
         q.push(std::forward<U>(val));
         cv.notify_one();
+    }
+
+    template <typename U>
+    bool try_push(U&& val) {
+        guard_type guard(mt);
+        if(closed || (max_size > 0 && q.size() >= max_size)) return false;
+        q.push(std::forward<U>(val));
+        cv.notify_one();
+        return true;
     }
 
     bool try_pop(T& res) {
@@ -78,6 +89,11 @@ public:
     bool empty() const {
         guard_type guard(mt);
         return q.empty();
+    }
+
+    size_t size() const {
+        guard_type guard(mt);
+        return q.size();
     }
 
     void close() {

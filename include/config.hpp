@@ -43,6 +43,12 @@ constexpr char SV_SOCK_ADDR[] = "/tmp/sv_sock_addr";
 //Maximum number of worker threads in the threadpool
 constexpr int max_threads = 11;
 
+//Maximum number of queued jobs waiting for a worker thread
+constexpr size_t max_queue_size = 128;
+
+//Socket read/write timeout in seconds (prevents slowloris stalls)
+constexpr int SOCKET_TIMEOUT_SEC = 5;
+
 //Address for keeping temporary files
 const std::string temp_dir = "/tmp/";
 

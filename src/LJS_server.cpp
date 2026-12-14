@@ -1,7 +1,9 @@
 #include <cerrno>
 #include <cstring>
+#include <future>
 #include <iostream>
 #include <signal.h>
+#include <sys/time.h>
 #include <vector>
 #include "../include/socket.hpp"
 #include "../include/transmission_protocol.hpp"
@@ -85,7 +87,7 @@ int main() {
 
     if(bind(
         sfd, reinterpret_cast<sockaddr*>(&addr),
-        sizeof(addr.sun_path)
+        sizeof(addr)
     )==-1)
     {
         perror("server: bind");
@@ -97,7 +99,7 @@ int main() {
         return 1;
     }
 
-    threadpool pool(max_threads);
+    threadpool pool(max_threads, max_queue_size);
 
     std::cout<<"waiting for connections...\n";
 
@@ -139,11 +141,33 @@ int main() {
 
         client.uid = cred.uid;
 
+        struct timeval tv{};
+        tv.tv_sec = SOCKET_TIMEOUT_SEC;
+        tv.tv_usec = 0;
+        if(setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) == -1 ||
+           setsockopt(cfd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)) == -1) {
+            perror("setsockopt timeout");
+            close(cfd);
+            continue;
+        }
+
         std::cout<<"Connection Established with pid " <<client_pid<<'\n';
 
-        send_client(cfd, "\033[36mIn queue...\033[0m\n");
+        std::promise<void> enqueued_promise;
+        std::future<void> enqueued_fut = enqueued_promise.get_future();
 
-        pool.submit([client, &database](){new_connection(client, database);});
+        if(!pool.try_submit([client, &database, fut = std::move(enqueued_fut)]() mutable {
+            fut.wait();
+            new_connection(client, database);
+        }))
+        {
+            send_client(cfd, "Server busy, please try again later\n");
+            close(cfd);
+            continue;
+        }
+
+        send_client(cfd, "\033[36mIn queue...\033[0m\n");
+        enqueued_promise.set_value();
     } 
 
     return 0;

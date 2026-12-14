@@ -72,7 +72,7 @@ int main(int argc, char *argv[]) {
 
     if(connect(
         sfd, reinterpret_cast<sockaddr*>(&addr),
-        sizeof(addr.sun_path))==-1)
+        sizeof(addr))==-1)
     {
         perror("connect");
         return 1;
