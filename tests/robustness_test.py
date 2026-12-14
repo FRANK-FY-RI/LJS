@@ -1,6 +1,7 @@
 import os
 import re
 import socket
+import struct
 import subprocess
 import time
 import signal
@@ -8,13 +9,13 @@ import concurrent.futures
 import uuid
 from typing import List, Union
 
-LJS_CLIENT = "../client"
+LJS_CLIENT = "../build/LJS"
 TEMP_DIR = "/tmp/"
 ISOLATE_DIR = "/var/local/lib/isolate/"
 SV_SOCK_ADDR = "/tmp/sv_sock_addr"
 
 # Safely bounded payloads targeting specific limits
-with open("../sol.cpp", "r") as f:
+with open("../examples/sol.cpp", "r") as f:
     ac_code = f.read()
 PAYLOADS = {
     "AC": ac_code,
@@ -51,9 +52,14 @@ class SystemState:
 
 def get_server_pid() -> int:
     try:
-        return int(subprocess.check_output(["pgrep", "-f", "LJS"]).decode().strip().split('\n')[0])
+        return int(subprocess.check_output(["pgrep", "-x", "LJS_server"]).decode().strip().split('\n')[0])
     except:
         return 0
+
+def encode_protocol(args: List[str]) -> bytes:
+    """Encodes arguments using LJS's length-prefixed transmission protocol."""
+    payload = b"".join(f"{len(arg.encode())}/".encode() + arg.encode() for arg in args)
+    return struct.pack("=I", len(payload)) + payload
 
 def get_descendants(pid: int) -> List[int]:
     """Recursively finds all descendant processes of a given PID."""
@@ -234,9 +240,7 @@ def test_phased_disconnect(test_name: str, payload_key: str, delay: float, basel
     try:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.connect(SV_SOCK_ADDR)
-        cwd = os.getcwd() + "\n"
-        s.sendall(cwd.encode())
-        s.sendall(f"run\n1\n1\n{source_path}\n".encode())
+        s.sendall(encode_protocol([os.getcwd(), "run", "1", "1", source_path]))
         
         time.sleep(delay)
         s.close() # Abrupt disconnect without SHUT_WR
@@ -277,10 +281,10 @@ def run_suite():
     submit_and_verify("Compiler Bomb (OOM)", "COMPILER_BOMB", "Compilation error", global_baseline)
 
     print("\n--- 3. Protocol Attacks & Path Traversal ---")
-    def socket_attack(name, payload, expected):
+    def socket_attack(name, args: List[str], expected):
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.connect(SV_SOCK_ADDR)
-        s.sendall(payload.encode())
+        s.sendall(encode_protocol(args))
         s.shutdown(socket.SHUT_WR)
         resp = ""
         while True:
@@ -292,10 +296,10 @@ def run_suite():
         if actual == expected: print(f"\033[1;32m[PASS] {name}\033[0m")
         else: print(f"\033[1;31m[FAIL] {name}: Expected '{expected}', got '{actual}'\033[0m")
         
-    cwd = os.getcwd() + "\n"
-    socket_attack("Missing Arguments", f"{cwd}run\n1\n", "Incorrect Number of Arguments")
-    socket_attack("Absolute Path", f"{cwd}run\n1\n1\n/etc/passwd\n", "Invalid source file")
-    socket_attack("Relative Path", f"{cwd}run\n1\n1\n../../../../../etc/passwd\n", "Invalid source file")
+    cwd = os.getcwd()
+    socket_attack("Missing Arguments", [cwd, "run", "1"], "Incorrect Number of Arguments")
+    socket_attack("Absolute Path", [cwd, "run", "1", "1", "/etc/passwd"], "Invalid source file")
+    socket_attack("Relative Path", [cwd, "run", "1", "1", "../../../../../etc/passwd"], "Invalid source file")
 
     print("\n--- 4. Lifecycle & Disconnect Resilience ---")
     test_sandbox_id_lifecycle(global_baseline)
