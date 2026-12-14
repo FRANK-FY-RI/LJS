@@ -61,6 +61,29 @@ def encode_protocol(args: List[str]) -> bytes:
     payload = b"".join(f"{len(arg.encode())}/".encode() + arg.encode() for arg in args)
     return struct.pack("=I", len(payload)) + payload
 
+def recv_exact(s: socket.socket, n: int) -> bytes:
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = s.recv(n - len(buf))
+        if not chunk:
+            return bytes(buf)
+        buf.extend(chunk)
+    return bytes(buf)
+
+def recv_protocol_all(s: socket.socket) -> str:
+    """Reads all length-prefixed frames from the server until EOF."""
+    parts = []
+    while True:
+        header = recv_exact(s, 4)
+        if len(header) < 4:
+            break
+        (length,) = struct.unpack("=I", header)
+        payload = recv_exact(s, length)
+        if len(payload) < length:
+            break
+        parts.append(payload.decode(errors="replace"))
+    return "".join(parts)
+
 def get_descendants(pid: int) -> List[int]:
     """Recursively finds all descendant processes of a given PID."""
     try:
@@ -286,11 +309,7 @@ def run_suite():
         s.connect(SV_SOCK_ADDR)
         s.sendall(encode_protocol(args))
         s.shutdown(socket.SHUT_WR)
-        resp = ""
-        while True:
-            chunk = s.recv(4096).decode()
-            if not chunk: break
-            resp += chunk
+        resp = recv_protocol_all(s)
         s.close()
         actual = extract_exact_verdict(resp)
         if actual == expected: print(f"\033[1;32m[PASS] {name}\033[0m")

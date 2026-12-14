@@ -104,7 +104,7 @@ Verdict recvProtocol(int fd, std::string& payload) {
             &payload_size,
             sizeof(payload_size), 0
     ); 
-    if(status != Verdict::SUCCESS) return Verdict::FAILURE;
+    if(status != Verdict::SUCCESS) return status;
 
     // Validate before allocating
     if (payload_size > MAX_PAYLOAD_SIZE) {
@@ -114,10 +114,10 @@ Verdict recvProtocol(int fd, std::string& payload) {
     // Allocate exactly the required space
     payload.resize(payload_size);
 
-    // Read complete payload
+    // Read complete payload (any failure after reading a header is a truncated/broken connection)
     if(recv_all(fd, payload.data(), payload_size, 0) != Verdict::SUCCESS) {
         payload.clear();
-        return Verdict::FAILURE;
+        return Verdict::CONNECTION_ERROR;
     }
 
     return Verdict::SUCCESS;

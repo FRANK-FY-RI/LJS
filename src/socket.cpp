@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "../include/socket.hpp"
+#include "../include/transmission_protocol.hpp"
 
 // send all
 Verdict send_all(
@@ -41,7 +42,12 @@ Verdict recv_all(
         ssize_t received = recv(fd, ptr, n, flags);
 
         if(received == -1 && errno == EINTR) continue;
-        if(received <= 0) return Verdict::FAILURE;
+        else if(received < 0) return Verdict::CONNECTION_ERROR;
+        else if(received == 0) {
+            return (ptr == static_cast<char*>(buffer))
+                ? Verdict::FAILURE
+                : Verdict::CONNECTION_ERROR;
+        }
 
         ptr += received;
         n -= static_cast<size_t>(received);
@@ -53,7 +59,7 @@ Verdict recv_all(
 
 // send to client
 Verdict send_client(int cfd, const std::string& msg) {
-    if(send_all(cfd, msg.c_str(), msg.size(), 0) == Verdict::FAILURE) {
+    if(sendProtocol(cfd, msg) != Verdict::SUCCESS) {
         perror("server: send");
         return Verdict::CONNECTION_ERROR;
     }

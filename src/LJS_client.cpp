@@ -110,14 +110,12 @@ int main(int argc, char *argv[]) {
     shutdown(sfd, SHUT_WR);
 
     //print the verdict from the judge
-    char buf[MAXDATASIZE];
-    int bytes_read;
-    while((bytes_read = recv(sfd, buf, MAXDATASIZE, 0)) > 0) {
-        if(write(STDOUT_FILENO, buf, bytes_read) != bytes_read) {
-            perror("partial/failed write"); 
-        }
+    std::string resp;
+    Verdict recv_status;
+    while((recv_status = recvProtocol(sfd, resp)) == Verdict::SUCCESS) {
+        std::cout << resp << std::flush;
     }
-    if(bytes_read == -1) {
+    if(recv_status != Verdict::FAILURE) {
         perror("recv");
     }
     close(sfd);

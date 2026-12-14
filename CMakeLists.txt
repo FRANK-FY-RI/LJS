@@ -63,6 +63,7 @@ add_executable(test_judge
     tests/unit/test_judge.cpp
     src/judge.cpp
     src/socket.cpp
+    src/transmission_protocol.cpp
     src/isolate_utils.cpp
     src/process_utils.cpp
     src/database/database.cpp
