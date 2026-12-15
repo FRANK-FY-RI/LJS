@@ -104,3 +104,7 @@ TEST_F(IsolateMetadataTest, MissingFileReturnsProcessError) {
     EXPECT_EQ(sandbox.metadata_verdict((meta_dir / "missing.meta").string()),
               Verdict::PROCESS_ERROR);
 }
+
+TEST_F(IsolateMetadataTest, EmptyFileReturnsProcessError) {
+    EXPECT_EQ(verdict_for(""), Verdict::PROCESS_ERROR);
+}

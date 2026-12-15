@@ -117,12 +117,15 @@ Verdict Isolate::metadata_verdict(const std::string& metadata_file_path) {
     }
     std::string key, value, status;
     int exitcode = 0;
+    bool has_entries = false;
     while (std::getline(file, key, ':') && std::getline(file, value)) {
+        has_entries = true;
         if(key == "cg-oom-killed") return Verdict::MLE;
         else if(key == "status") status = value;
         else if(key == "exitsig") exitsig = value;
         else if(key == "exitcode") exitcode = std::stoi(value);
     }
+    if(!has_entries) return Verdict::PROCESS_ERROR;
     if(exitcode) {
         exitsig = std::to_string(-exitcode);
         return Verdict::RUNTIME_ERROR;
@@ -146,6 +149,9 @@ Compile_Status Isolate::isolate_compile(const std::string &source_code_path) {
     std::string metadata_file_path = temp_dir + box_id + (std::string)".meta";
     std::string metadata_init = (std::string)"--meta=" + metadata_file_path;
     std::string stderr_arg = (std::string)"--stderr=err" + box_id + (std::string)".err";
+    std::string compile_time_arg = (std::string)"--time=" + Compile_Time_Limit;
+    std::string compile_wall_arg = (std::string)"--wall-time=" + Compile_Wall_Time_Limit;
+    std::string compile_mem_arg = (std::string)"--cg-mem=" + Compile_Memory_Limit;
     std::vector<char*> run_args = {
         (char*)"isolate",
         const_cast<char*>(box_id_init_arg.c_str()),
@@ -153,6 +159,9 @@ Compile_Status Isolate::isolate_compile(const std::string &source_code_path) {
         const_cast<char*>(metadata_init.c_str()), 
         const_cast<char*>(stderr_arg.c_str()), 
         (char*)"--cg",
+        const_cast<char*>(compile_time_arg.c_str()),
+        const_cast<char*>(compile_wall_arg.c_str()),
+        const_cast<char*>(compile_mem_arg.c_str()),
         (char*)"--processes=64",
         (char*)"--env=PATH",
     };
@@ -171,7 +180,11 @@ Compile_Status Isolate::isolate_compile(const std::string &source_code_path) {
         -1, -1, STDERR_FILENO
     ); 
 
-    if(compile_status.status == Verdict::CHILD_PROCESS_ERROR) return compile_status;
+    if(compile_status.status == Verdict::CHILD_PROCESS_ERROR ||
+       compile_status.status == Verdict::TLE) {
+        rm(metadata_file_path);
+        return compile_status;
+    }
 
     //check metadata verdict 
     compile_status.status = metadata_verdict(metadata_file_path);

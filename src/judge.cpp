@@ -158,9 +158,14 @@ Verdict runfn(int cfd, const std::string& tc_path, const std::string& source_cod
     {
         std::ofstream src_out(sandbox.box_path + sandbox_source_code, std::ios::binary);
         if(!src_out) {
+            send_event(cfd, ResponseCode::PROCESS_ERROR);
             return Verdict::PROCESS_ERROR;
         }
-        src_out.write(source_code.data(), static_cast<std::streamsize>(source_code.size())); 
+        src_out.write(source_code.data(), static_cast<std::streamsize>(source_code.size()));
+        if(!src_out) {
+            send_event(cfd, ResponseCode::PROCESS_ERROR);
+            return Verdict::PROCESS_ERROR;
+        }
     }
 
     //run the compiler
@@ -181,6 +186,7 @@ Verdict runfn(int cfd, const std::string& tc_path, const std::string& source_cod
 
     //copy the binary into temporary dir
     if(copy_file(compile_status.binary_path, temp_dir) != Verdict::SUCCESS) {
+        send_event(cfd, ResponseCode::PROCESS_ERROR);
         return Verdict::PROCESS_ERROR;
     }
     compile_status.binary_path = temp_dir + compile_status.binary;

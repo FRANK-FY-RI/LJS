@@ -26,6 +26,11 @@ const std::vector<char*> isolate_run_args = {
     const_cast<char*>(runtime_arg.c_str()),
 };
 
+//Isolate Sandbox Compile limits
+inline const std::string Compile_Time_Limit = "4";
+inline const std::string Compile_Wall_Time_Limit = "4.5";
+inline const std::string Compile_Memory_Limit = "524288"; // 512 MB in KB
+
 //g++ compiler flags
 
 inline const std::string CPP_COMPILER = "/usr/bin/g++";
