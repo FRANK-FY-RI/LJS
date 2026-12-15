@@ -30,20 +30,20 @@ int main(int argc, char *argv[]) {
     std::error_code ec;
     const std::filesystem::path source_path(argv[4]);
     if(!std::filesystem::is_regular_file(source_path, ec) || ec) {
-        std::cerr<<"Invalid source file: "<<argv[4]<<"\n";
+        std::cerr<<"  \033[1;31m[ERR]\033[0m Invalid source file: \033[1m"<<argv[4]<<"\033[0m\n";
         return 1;
     }
 
     std::ifstream source_file(source_path, std::ios::binary);
     if(!source_file) {
-        std::cerr<<"Unable to open source file: "<<argv[4]<<"\n";
+        std::cerr<<"  \033[1;31m[ERR]\033[0m Unable to open source file: \033[1m"<<argv[4]<<"\033[0m\n";
         return 1;
     }
     std::ostringstream source_buffer;
     source_buffer << source_file.rdbuf();
     std::string source_code = source_buffer.str();
     if(source_code.empty()) {
-        std::cerr<<"Source file is empty\n";
+        std::cerr<<"  \033[1;31m[ERR]\033[0m Source file is empty\n";
         return 1;
     }
 
@@ -55,7 +55,7 @@ int main(int argc, char *argv[]) {
 
     std::string payload;
     if(Encoder(request, payload) != Verdict::SUCCESS) {
-        std::cerr<<"Failed to encode request (source file may exceed maximum payload size)\n";
+        std::cerr<<"  \033[1;31m[ERR]\033[0m Failed to encode request (source file may exceed maximum payload size)\n";
         return 1;
     }
 
@@ -78,7 +78,7 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    std::cout<<"connection established\n";
+    std::cout<<"  \033[2m* Connected to LJS server\033[0m\n";
 
     if(sendProtocol(sfd, payload) != Verdict::SUCCESS) {
         perror("send");
@@ -94,7 +94,7 @@ int main(int argc, char *argv[]) {
     while((recv_status = recvProtocol(sfd, resp)) == Verdict::SUCCESS) {
         ResponseEvent ev{};
         if (!decode_response_event(resp, ev)) {
-            std::cerr << "Received malformed response frame from server\n";
+            std::cerr << "  \033[1;31m[ERR]\033[0m Received malformed response frame from server\n";
             close(sfd);
             return 1;
         }

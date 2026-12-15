@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -107,109 +108,138 @@ inline Verdict send_event(
 
 
 inline void render_event(const ResponseEvent& ev) {
+    const auto print_boxed = [](const char* color, const std::string& text) {
+        const size_t inner_width = std::max<size_t>(38, text.size());
+        const size_t pad = inner_width - text.size();
+        std::string border;
+        border.reserve((inner_width + 2) * 3);
+        for (size_t i = 0; i < inner_width + 2; ++i) {
+            border += "─";
+        }
+        std::cout << "\n  " << color << "╭" << border << "╮\033[0m\n"
+                  << "  " << color << "│ " << text << std::string(pad, ' ') << " │\033[0m\n"
+                  << "  " << color << "╰" << border << "╯\033[0m\n";
+    };
+
+    const auto event_badge = [&ev]() -> const char* {
+        switch (ev.code) {
+            case ResponseCode::AC:                  return "\033[1;32m[OK]\033[0m";
+            case ResponseCode::WA:                  return "\033[1;31m[WA]\033[0m";
+            case ResponseCode::TLE:                 return "\033[1;33m[TLE]\033[0m";
+            case ResponseCode::MLE:                 return "\033[1;35m[MLE]\033[0m";
+            case ResponseCode::RUNTIME_ERROR:       return "\033[1;91m[RE]\033[0m";
+            case ResponseCode::MISSING_ANSWER_FILE: return "\033[33m[!]\033[0m";
+            case ResponseCode::CHILD_PROCESS_ERROR:
+            case ResponseCode::PROCESS_ERROR:       return "\033[1;34m[!]\033[0m";
+            default:                                return "\033[1;34m[*]\033[0m";
+        }
+    };
+
     if ((ev.flags & EVENT_FLAG_TEST_CASE) != 0) {
-        std::cout << "Test " << ev.arg1 << ": ";
+        std::cout << "  " << event_badge() << " \033[2mTest " << ev.arg1 << ":\033[0m ";
     }
 
     switch (ev.code) {
         case ResponseCode::IN_QUEUE:
-            std::cout << "\033[36mIn queue...\033[0m\n";
+            std::cout << "  \033[36m[..]\033[0m \033[36mIn queue...\033[0m\n";
             break;
         case ResponseCode::JUDGING:
-            std::cout << "\033[36mJudging...\033[0m\n";
+            std::cout << "  \033[1;36m[>>]\033[0m \033[1;36mJudging...\033[0m\n\n";
             break;
         case ResponseCode::SERVER_BUSY:
-            std::cout << "Server busy, please try again later\n";
+            std::cout << "\n  \033[1;33m[BUSY]\033[0m Server busy \033[2m- please try again later\033[0m\n";
             break;
         case ResponseCode::HELP:
-            std::cout << "LJS - Lab Judge System\n"
-                         "\t\t\t-By Omkar Singh\n\n"
-                         "Usage:\n"
-                         "\tLJS <run|submit> <lab> <problem> <source>\n";
+            std::cout << "\n  \033[1;36m╭──────────────────────────────────────────╮\033[0m\n"
+                         "  \033[1;36m│\033[0m \033[1mLJS - Lab Judge System\033[0m    \033[2mby Omkar Singh\033[0m \033[1;36m│\033[0m\n"
+                         "  \033[1;36m╰──────────────────────────────────────────╯\033[0m\n\n"
+                         "  \033[1mUsage:\033[0m\n"
+                         "    LJS <run|submit> <lab> <problem> <source>\n\n"
+                         "  \033[1mCommands:\033[0m\n"
+                         "    \033[36mrun\033[0m      Test solution against public example cases\n"
+                         "    \033[36msubmit\033[0m   Evaluate solution against hidden test cases\n\n"
+                         "  \033[1mExample:\033[0m\n"
+                         "    \033[2m$ LJS run 1 1 prob_1.cpp\033[0m\n\n";
             break;
         case ResponseCode::INVALID_REQUEST:
-            std::cout << "Invalid request\n";
+            std::cout << "  \033[1;31m[ERR]\033[0m Invalid request\n";
             break;
         case ResponseCode::BAD_ARG_COUNT:
-            std::cout << "Incorrect number of arguments. Expected: LJS <run|submit> <lab> <problem> <source>\n";
+            std::cout << "  \033[1;31m[ERR]\033[0m Incorrect number of arguments. Expected: \033[1mLJS <run|submit> <lab> <problem> <source>\033[0m\n";
             break;
         case ResponseCode::UNKNOWN_COMMAND:
-            std::cout << "Unknown command. Use 'run' or 'submit'.\n";
+            std::cout << "  \033[1;31m[ERR]\033[0m Unknown command. Use \033[1m'run'\033[0m or \033[1m'submit'\033[0m.\n";
             break;
         case ResponseCode::INVALID_IDENTIFIER:
-            std::cout << "Lab and problem numbers must be nonempty alphanumeric values.\n";
+            std::cout << "  \033[1;31m[ERR]\033[0m Lab and problem numbers must be nonempty alphanumeric values.\n";
             break;
         case ResponseCode::EMPTY_SOURCE:
-            std::cout << "Source code must not be empty.\n";
+            std::cout << "  \033[1;31m[ERR]\033[0m Source code must not be empty.\n";
             break;
         case ResponseCode::AC:
-            std::cout << "\033[32mAccepted\033[0m\n";
+            std::cout << "\033[1;32mAccepted\033[0m\n";
             break;
         case ResponseCode::WA:
-            std::cout << "\033[31mWrong Answer\033[0m\n";
+            std::cout << "\033[1;31mWrong Answer\033[0m\n";
             break;
         case ResponseCode::TLE:
-            std::cout << "\033[91mTime Limit Exceeded\033[0m\n";
+            std::cout << "\033[1;33mTime Limit Exceeded\033[0m\n";
             break;
         case ResponseCode::MLE:
-            std::cout << "\033[91mMemory Limit Exceeded\033[0m\n";
+            std::cout << "\033[1;35mMemory Limit Exceeded\033[0m\n";
             break;
         case ResponseCode::RUNTIME_ERROR:
             if ((ev.flags & EVENT_FLAG_RE_EXIT_CODE) != 0) {
-                std::cout << "\033[91mProgram exited with exit code " << ev.arg2 << "\033[0m\n";
+                std::cout << "\033[1;91mProgram exited with exit code " << ev.arg2 << "\033[0m\n";
             } else if ((ev.flags & EVENT_FLAG_RE_SIGNAL) != 0) {
                 const char* sig_name = strsignal(ev.arg2);
-                std::cout << "\033[91m" << (sig_name ? sig_name : "Unknown signal") << "\033[0m\n";
+                std::cout << "\033[1;91m" << (sig_name ? sig_name : "Unknown signal") << "\033[0m\n";
             } else {
-                std::cout << "\033[91mProgram exited with unknown error\033[0m\n";
+                std::cout << "\033[1;91mProgram exited with unknown error\033[0m\n";
             }
             break;
         case ResponseCode::COMPILATION_ERROR:
-            std::cout << "Compilation error\n";
+            print_boxed("\033[1;33m", "[CE] Compilation error");
             break;
         case ResponseCode::COMPILATION_TLE:
-            std::cout << "Compilation Time Limit Exceeded\n";
+            print_boxed("\033[1;33m", "[TLE] Compilation Time Limit Exceeded");
             break;
         case ResponseCode::MISSING_ANSWER_FILE:
-            std::cout << "Answer file " << ev.arg1 << " not present\n";
+            std::cout << "  \033[33m[!]\033[0m \033[2mTest " << ev.arg1 << ":\033[0m \033[33mAnswer file " << ev.arg1 << " not present\033[0m\n";
             break;
         case ResponseCode::NO_TEST_CASES:
-            std::cout << "\033[1;34m────────────────────────\033[0m\n"
-                         "\033[1;34mNo Test cases found\033[0m\n"
-                         "\033[1;34m────────────────────────\033[0m\n";
+            print_boxed("\033[1;34m", "[--] No Test cases found");
             break;
-        case ResponseCode::FINAL_SUMMARY:
+        case ResponseCode::FINAL_SUMMARY: {
+            const std::string counts = std::to_string(ev.arg1) + "/" + std::to_string(ev.arg2) + " Passed";
             if (ev.arg1 == ev.arg2) {
-                std::cout << "\033[1;32m────────────────────────\033[0m\n"
-                             "\033[1;32m✔ Accepted — " << ev.arg1 << "/" << ev.arg2 << " Passed\033[0m\n"
-                             "\033[1;32m────────────────────────\033[0m\n";
+                print_boxed("\033[1;32m", "[PASS] Accepted - " + counts);
             } else {
-                std::cout << "\033[1;31m────────────────────────\033[0m\n"
-                             "\033[1;31m✘ Wrong Answer — " << ev.arg1 << "/" << ev.arg2 << " Passed\033[0m\n"
-                             "\033[1;31m────────────────────────\033[0m\n";
+                print_boxed("\033[1;31m", "[FAIL] Wrong Answer - " + counts);
             }
             break;
+        }
         case ResponseCode::SANDBOX_INIT_ERROR:
-            std::cout << "Unable to Initialize a new sandbox\n";
+            std::cout << "  \033[1;34m[ERR]\033[0m Unable to Initialize a new sandbox\n";
             break;
         case ResponseCode::SANDBOX_COPY_ERROR:
             if (ev.arg1 == 0) {
-                std::cout << "Unable to copy binary file into the sandbox\n";
+                std::cout << "  \033[1;34m[ERR]\033[0m Unable to copy binary file into the sandbox\n";
             } else {
-                std::cout << "Unable to copy input file into the sandbox\n";
+                std::cout << "  \033[1;34m[ERR]\033[0m Unable to copy input file into the sandbox\n";
             }
             break;
         case ResponseCode::SANDBOX_RUN_ERROR:
-            std::cout << "Unable to run the sandbox\n";
+            std::cout << "  \033[1;34m[ERR]\033[0m Unable to run the sandbox\n";
             break;
         case ResponseCode::SANDBOX_COMPILE_ERROR:
-            std::cout << "sandbox error: Unable to compile\n";
+            std::cout << "  \033[1;34m[ERR]\033[0m sandbox error: Unable to compile\n";
             break;
         case ResponseCode::METADATA_ERROR:
-            std::cout << "Unable to open metadata file\n";
+            std::cout << "  \033[1;34m[ERR]\033[0m Unable to open metadata file\n";
             break;
         case ResponseCode::DIFF_ERROR:
-            std::cout << "Unable to open output or answer files\n";
+            std::cout << "  \033[1;34m[ERR]\033[0m Unable to open output or answer files\n";
             break;
         case ResponseCode::CHILD_PROCESS_ERROR:
             std::cout << "\033[34mUnable to run some program\033[0m\n";
@@ -221,7 +251,7 @@ inline void render_event(const ResponseEvent& ev) {
             std::cout << "\033[34mUnknown Error\033[0m\n";
             break;
         default:
-            std::cout << "\033[34mUnknown response code ("
+            std::cout << "  \033[34m[*] Unknown response code ("
                       << static_cast<unsigned>(ev.code) << ")\033[0m\n";
             break;
     }
