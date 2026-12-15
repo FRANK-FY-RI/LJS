@@ -7,7 +7,6 @@
 #include "verdict.hpp"
 #include <pwd.h>
 #include <sys/stat.h>
-#include <optional>
 #include <string>
 #include "../src/database/database.hpp"
 #include "../src/database/table.hpp"
@@ -75,11 +74,6 @@ inline void error_msg(int cfd, Verdict status) {
 }
 
 
-// Validate command arguments before dispatching a client request.
-std::optional<std::string> validate_request(
-    const std::vector<std::string>& argv
-);
-
 //judge function
 Verdict judge(
     int cfd,
@@ -89,7 +83,6 @@ Verdict judge(
     const std::string& input_file_path,
     const std::string& answer_file_path
 ); 
-
 
 
 //run function

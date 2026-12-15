@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "../../include/judge.hpp"
+#include "../../include/request_validator.hpp"
 
 // --- hash() ---
 

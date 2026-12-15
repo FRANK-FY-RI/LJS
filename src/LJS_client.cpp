@@ -1,5 +1,5 @@
-#include "../include/socket.hpp"
-#include "../include/transmission_protocol.hpp"
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -8,58 +8,22 @@
 #include <iostream>
 #include <vector>
 #include "../include/config.hpp"
-
-bool isAlphaNumeric(const std::string& s) noexcept {
-    for (char c : s) {
-        if (!isalnum(c)) return false;
-    }
-    return true;
-}
+#include "../include/transmission_protocol.hpp"
+#include "../include/request_validator.hpp"
 
 int main(int argc, char *argv[]) {
+    if(argc == 1) {
+        std::cout<<"Incorrect number of arguments. Expected: LJS <run|submit> <lab> <problem> <source>\n";
 
-    if(argc == 1 || strcmp(argv[1], "--help")==0) {
-        std::cout << "LJS — Lab Judge System\n";
-        std::cout << "                     -By Omkar Singh\n\n";
-        std::cout << "Usage:\n";
-        std::cout << "  LJS <option> <Lab number> <problem number> <source code>\n";
-        std::cout << "   options are:\n";
-        std::cout << "       run\n";
-        std::cout << "       submit\n";
-        std::cout << "Examples:\n";
-        std::cout << "  LJS run 1 1 prob_1.cpp\n";
         return 0;
-    } 
- 
-    if(strcmp(argv[1], "run")==0) {
-        if(argc != 5) {
-            std::cout<<"Usage:\n";
-            std::cout<<"LJS run <Lab number> <Problem number> <source code>\n";
-            return 1; 
-        }
     }
-    else if(strcmp(argv[1], "submit")==0) {
-        if(argc != 5) {
-            std::cout<<"Usage:\n";
-            std::cout<<"LJS submit <Lab number> <Problem number> <source code>\n";
-            return 1;
-        }
-    }
-    else {
-        std::cout<<"Unknown command\n";
-        std::cout << "Usage:\n";
-        std::cout << "  LJS <option> <Lab number> <problem number> <source code>\n";
-        std::cout << "   options are:\n";
-        std::cout << "       run\n";
-        std::cout << "       submit\n";
-        std::cout << "Examples:\n";
-        std::cout << "  LJS run 1 1 prob_1.cpp\n";
-        return 1;
-    }
-    
-    if(!isAlphaNumeric(argv[2]) || !isAlphaNumeric(argv[3])) {
-        std::cerr<<"Lab Number and Problem Number must be AlphaNumeric\n";
-        return 1;
+
+    std::vector<std::string> args(argv + 1, argv + argc);
+
+    auto request_error = validate_request(args);
+    if(request_error) {
+        std::cout << *request_error;
+        return (args.size() == 1 && args[0] == "--help") ? 0 : 1;
     }
 
     std::error_code ec;

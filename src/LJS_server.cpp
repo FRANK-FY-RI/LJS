@@ -10,6 +10,7 @@
 #include "../include/threadpool/threadpool.hpp"
 #include "../include/judge.hpp"
 #include "../include/verdict.hpp"
+#include "../include/request_validator.hpp"
 
 
 void new_connection(ClientContext client, const LJSdatabase& database) {
