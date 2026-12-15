@@ -17,7 +17,6 @@ struct ClientContext {
     int cfd;
     uid_t uid;
     std::string username;
-    std::string cwd;
 };
 
 
@@ -76,12 +75,6 @@ inline void error_msg(int cfd, Verdict status) {
 }
 
 
-// check source code from client's directory
-std::optional<std::string> resolve_source(
-    ClientContext& client,
-    const std::string& filename
-);
-
 // Validate command arguments before dispatching a client request.
 std::optional<std::string> validate_request(
     const std::vector<std::string>& argv
@@ -100,14 +93,14 @@ Verdict judge(
 
 
 //run function
-Verdict runfn(int cfd, const std::string& tc_path, const std::string& source_code_path); 
+Verdict runfn(int cfd, const std::string& tc_path, const std::string& source_code); 
 
 
 //run command
 Verdict run(
     ClientContext& client,
     const std::vector<std::string>& argv,
-    const std::string& source
+    const std::string& source_code
 ); 
 
 
@@ -115,7 +108,7 @@ Verdict run(
 Verdict submit(
     ClientContext& client,
     const std::vector<std::string>& argv,
-    const std::string& source,
+    const std::string& source_code,
     const LJSdatabase& database
 );
 

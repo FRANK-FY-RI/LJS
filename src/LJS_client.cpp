@@ -1,6 +1,9 @@
 #include "../include/socket.hpp"
 #include "../include/transmission_protocol.hpp"
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <unistd.h>
 #include <iostream>
 #include <vector>
@@ -57,7 +60,39 @@ int main(int argc, char *argv[]) {
     if(!isAlphaNumeric(argv[2]) || !isAlphaNumeric(argv[3])) {
         std::cerr<<"Lab Number and Problem Number must be AlphaNumeric\n";
         return 1;
-    }  
+    }
+
+    std::error_code ec;
+    const std::filesystem::path source_path(argv[4]);
+    if(!std::filesystem::is_regular_file(source_path, ec) || ec) {
+        std::cerr<<"Invalid source file: "<<argv[4]<<"\n";
+        return 1;
+    }
+
+    std::ifstream source_file(source_path, std::ios::binary);
+    if(!source_file) {
+        std::cerr<<"Unable to open source file: "<<argv[4]<<"\n";
+        return 1;
+    }
+    std::ostringstream source_buffer;
+    source_buffer << source_file.rdbuf();
+    std::string source_code = source_buffer.str();
+    if(source_code.empty()) {
+        std::cerr<<"Source file is empty\n";
+        return 1;
+    }
+
+    std::vector<std::string> request;
+    request.emplace_back(argv[1]);
+    request.emplace_back(argv[2]);
+    request.emplace_back(argv[3]);
+    request.emplace_back(std::move(source_code));
+
+    std::string payload;
+    if(Encoder(request, payload) != Verdict::SUCCESS) {
+        std::cerr<<"Failed to encode request (source file may exceed maximum payload size)\n";
+        return 1;
+    }
 
     int sfd;
     if((sfd = socket(AF_UNIX, SOCK_STREAM, 0)) == -1) {
@@ -79,27 +114,6 @@ int main(int argc, char *argv[]) {
     }
 
     std::cout<<"connection established\n";
-
-    // encode and send client's working directory and arguments
-    char cwd[MAX_PATH];
-    if(getcwd(cwd, sizeof(cwd)) == nullptr) {
-        perror("getcwd");
-        close(sfd);
-        return 1;
-    }
-
-    std::vector<std::string> request;
-    request.emplace_back(cwd);
-    for(int i = 1; i<argc; i++) {
-        request.emplace_back(argv[i]);
-    }
-
-    std::string payload;
-    if(Encoder(request, payload) != Verdict::SUCCESS) {
-        std::cerr<<"Failed to encode request\n";
-        close(sfd);
-        return 1;
-    }
 
     if(sendProtocol(sfd, payload) != Verdict::SUCCESS) {
         perror("send");

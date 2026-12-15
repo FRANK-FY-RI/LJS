@@ -99,8 +99,9 @@ def extract_exact_verdict(raw_output: str) -> str:
     """Strips ANSI codes and strictly extracts the deterministic verdict field."""
     clean = re.sub(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])', '', raw_output).strip()
     
-    if "Invalid source file" in clean: return "Invalid source file"
+    if "Source code must not be empty" in clean: return "Empty Source Code"
     if "Incorrect number of arguments" in clean: return "Incorrect Number of Arguments"
+    if "Lab and problem numbers must be nonempty alphanumeric" in clean: return "Invalid Identifier"
     if "Compilation Time Limit Exceeded" in clean: return "Compilation Time Limit Exceeded"
     if "Compilation error" in clean: return "Compilation error"
     if "Unable to run the sandbox" in clean: return "Child Process Error"
@@ -256,20 +257,16 @@ def test_sandbox_id_lifecycle(baseline: SystemState):
         return False
 
 def test_phased_disconnect(test_name: str, payload_key: str, delay: float, baseline: SystemState):
-    """Connects to raw socket, uploads file, and abruptly severs connection at exact execution phases."""
-    source_path = f"test_disc_{uuid.uuid4().hex[:8]}.cpp"
-    with open(source_path, "w") as f: f.write(PAYLOADS[payload_key])
-    
+    """Connects to raw socket, uploads source code, and abruptly severs connection at exact execution phases."""
     try:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.connect(SV_SOCK_ADDR)
-        s.sendall(encode_protocol([os.getcwd(), "run", "1", "1", source_path]))
+        s.sendall(encode_protocol(["run", "1", "1", PAYLOADS[payload_key]]))
         
         time.sleep(delay)
         s.close() # Abrupt disconnect without SHUT_WR
         
         leaks = wait_for_cleanup(baseline, timeout=10.0)
-        os.remove(source_path)
         
         if leaks: print(f"\033[1;31m[FAIL] {test_name} leaks: {leaks}\033[0m")
         else: print(f"\033[1;32m[PASS] {test_name} (Worker cleaned up cleanly)\033[0m")
@@ -303,7 +300,7 @@ def run_suite():
     print("\n--- 2. Compiler Defenses ---")
     submit_and_verify("Compiler Bomb (OOM)", "COMPILER_BOMB", "Compilation error", global_baseline)
 
-    print("\n--- 3. Protocol Attacks & Path Traversal ---")
+    print("\n--- 3. Protocol Attacks & Input Validation ---")
     def socket_attack(name, args: List[str], expected):
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.connect(SV_SOCK_ADDR)
@@ -315,10 +312,9 @@ def run_suite():
         if actual == expected: print(f"\033[1;32m[PASS] {name}\033[0m")
         else: print(f"\033[1;31m[FAIL] {name}: Expected '{expected}', got '{actual}'\033[0m")
         
-    cwd = os.getcwd()
-    socket_attack("Missing Arguments", [cwd, "run", "1"], "Incorrect Number of Arguments")
-    socket_attack("Absolute Path", [cwd, "run", "1", "1", "/etc/passwd"], "Invalid source file")
-    socket_attack("Relative Path", [cwd, "run", "1", "1", "../../../../../etc/passwd"], "Invalid source file")
+    socket_attack("Missing Arguments", ["run", "1"], "Incorrect Number of Arguments")
+    socket_attack("Empty Source Code", ["run", "1", "1", ""], "Empty Source Code")
+    socket_attack("Path Traversal in Lab ID", ["run", "../1", "1", "int main() {}"], "Invalid Identifier")
 
     print("\n--- 4. Lifecycle & Disconnect Resilience ---")
     test_sandbox_id_lifecycle(global_baseline)

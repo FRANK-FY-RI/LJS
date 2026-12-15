@@ -25,16 +25,13 @@ void new_connection(ClientContext client, const LJSdatabase& database) {
         return;
     }
 
-    std::vector<std::string> decoded;
-    if(Decoder(payload, decoded) != Verdict::SUCCESS || decoded.empty()) {
+    std::vector<std::string> argv;
+    if(Decoder(payload, argv) != Verdict::SUCCESS || argv.empty()) {
         send_client(client.cfd, "Invalid request\n");
         std::cout<<"Connection Ended\n";
         close(client.cfd);
         return;
     }
-
-    client.cwd = std::move(decoded[0]);
-    std::vector<std::string> argv(decoded.begin() + 1, decoded.end());
 
     auto request_error = validate_request(argv);
     if(request_error) {
@@ -44,20 +41,14 @@ void new_connection(ClientContext client, const LJSdatabase& database) {
         return;
     }
 
-    std::string cmd = argv[0];
-    auto source = resolve_source(client, argv[3]);
-    if(!source) {
-        send_client(client.cfd, "Invalid source file\n");
-        std::cout<<"Connection Ended\n";
-        close(client.cfd);
-        return;
-    }
- 
+    const std::string& cmd = argv[0];
+    const std::string& source_code = argv[3];
+
     if(cmd == "run") {
-        run(client, argv, *source);
+        run(client, argv, source_code);
     }
     else if(cmd == "submit") {
-        submit(client, argv, *source, database);
+        submit(client, argv, source_code, database);
     }
     std::cout<<"Connection Ended\n";
     close(client.cfd);
@@ -140,6 +131,8 @@ int main() {
         pid_t client_pid = cred.pid;
 
         client.uid = cred.uid;
+        struct passwd* pw = getpwuid(cred.uid);
+        client.username = (pw && pw->pw_name) ? pw->pw_name : std::to_string(cred.uid);
 
         struct timeval tv{};
         tv.tv_sec = SOCKET_TIMEOUT_SEC;

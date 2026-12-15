@@ -7,51 +7,6 @@
 #include <fstream>
 
 
-// check source code from client's directory
-std::optional<std::string> resolve_source(
-    ClientContext& client,
-    const std::string& filename
-) {
-    struct passwd* pw = getpwuid(client.uid);
-
-    if (!pw)
-        return std::nullopt;
-
-    client.username = pw->pw_name;
-
-    std::filesystem::path home = pw->pw_dir;
-
-    std::error_code ec;
-
-    std::filesystem::path source =
-        std::filesystem::weakly_canonical(
-            std::filesystem::path(client.cwd) / filename,
-            ec
-        );
-
-    if (ec)
-        return std::nullopt;
-
-    auto relative =
-        std::filesystem::relative(source, home, ec);
-
-    if (ec || relative.empty() ||
-        *relative.begin() == "..") {
-
-        return std::nullopt;
-    }
-
-    struct stat st{};
-
-    if (stat(source.c_str(), &st) == -1)
-        return std::nullopt;
-
-    if (!S_ISREG(st.st_mode) || st.st_uid != client.uid)
-        return std::nullopt;
-
-    return source.string();
-}
-
 std::optional<std::string> validate_request(
     const std::vector<std::string>& argv
 ) {
@@ -72,7 +27,7 @@ std::optional<std::string> validate_request(
     if (!is_alphanumeric(argv[1]) || !is_alphanumeric(argv[2]))
         return "Lab and problem numbers must be nonempty alphanumeric values.\n";
     if (argv[3].empty())
-        return "Source path must not be empty.\n";
+        return "Source code must not be empty.\n";
 
     return std::nullopt;
 }
@@ -163,7 +118,7 @@ Verdict judge(
 
 
 //run function
-Verdict runfn(int cfd, const std::string& tc_path, const std::string& source_code_path) {
+Verdict runfn(int cfd, const std::string& tc_path, const std::string& source_code) {
     
     //compile
     Isolate sandbox;
@@ -174,11 +129,14 @@ Verdict runfn(int cfd, const std::string& tc_path, const std::string& source_cod
     }
 
     //Populate the sandbox
-    // Copy source code into the sandbox and compile it from its sandbox path.
-    const std::string sandbox_source_code =
-        std::filesystem::path(source_code_path).filename().string();
-    if(copy_file(source_code_path, sandbox.box_path) != Verdict::SUCCESS) {
-        return Verdict::PROCESS_ERROR;
+    // Write source code directly into the sandbox and compile it from its sandbox path.
+    const std::string sandbox_source_code = "main.cpp";
+    {
+        std::ofstream src_out(sandbox.box_path + sandbox_source_code, std::ios::binary);
+        if(!src_out) {
+            return Verdict::PROCESS_ERROR;
+        }
+        src_out.write(source_code.data(), static_cast<std::streamsize>(source_code.size())); 
     }
 
     //run the compiler
@@ -280,28 +238,25 @@ Verdict runfn(int cfd, const std::string& tc_path, const std::string& source_cod
 
 
 //run command
-Verdict run(ClientContext& client, const std::vector<std::string>& argv, const std::string& source) {
+Verdict run(ClientContext& client, const std::vector<std::string>& argv, const std::string& source_code) {
     std::string lab = (std::string)"Lab" + argv[1];
     std::string prob = (std::string)"prob_" + argv[2]; 
     std::string tc_path = prob_dir + lab + (std::string)"/Problem/" + prob + (std::string)"/"; 
-    return runfn(client.cfd, tc_path, source);
+    return runfn(client.cfd, tc_path, source_code);
 }
 
 
 //submit
-Verdict submit(ClientContext& client, const std::vector<std::string>& argv, const std::string& source, const LJSdatabase& database) {
+Verdict submit(ClientContext& client, const std::vector<std::string>& argv, const std::string& source_code, const LJSdatabase& database) {
     std::string lab = (std::string)"Lab" + argv[1];
     std::string prob = (std::string)"prob_" + argv[2]; 
     std::string tc_ex_path = prob_dir + lab + (std::string)"/Problem/" + prob + (std::string)"/";
     std::string tc_path = prob_dir + lab + (std::string)"/Hidden/" + prob + (std::string)"/"; 
     //first check if ex_tc passes
-    Verdict verdict = runfn(client.cfd, tc_ex_path, source);
-    if(verdict == Verdict::AC) verdict = runfn(client.cfd, tc_path, source);
+    Verdict verdict = runfn(client.cfd, tc_ex_path, source_code);
+    if(verdict == Verdict::AC) verdict = runfn(client.cfd, tc_path, source_code);
 
-    std::ifstream user_code(source);
-    std::stringstream buffer;
-    buffer << user_code.rdbuf();
-    const std::string code_id = hash(buffer.str());
+    const std::string code_id = hash(source_code);
 
     namespace fs = std::filesystem;
     const std::string code_storage_path = persistent_code_dir + code_id + ".cpp";
@@ -309,11 +264,10 @@ Verdict submit(ClientContext& client, const std::vector<std::string>& argv, cons
 
     try {
         fs::create_directories(destination_fs.parent_path());
-        fs::copy_file(
-            source,
-            code_storage_path,
-            fs::copy_options::overwrite_existing
-        );
+        std::ofstream out(code_storage_path, std::ios::binary | std::ios::trunc);
+        if(out) {
+            out.write(source_code.data(), static_cast<std::streamsize>(source_code.size()));
+        }
     }
     catch(const fs::filesystem_error& e) {}
 
