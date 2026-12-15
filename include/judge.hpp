@@ -3,6 +3,7 @@
 
 
 #include "process_utils.hpp"
+#include "response_protocol.hpp"
 #include "socket.hpp"
 #include "verdict.hpp"
 #include <pwd.h>
@@ -35,43 +36,6 @@ struct LJSdatabase {
 
 //Hashing Function
 std::string hash(const std::string&);
-
-
-//error message
-inline void error_msg(int cfd, Verdict status) {
-    if(status == Verdict::CHILD_PROCESS_ERROR) {
-        send_client(cfd, "\033[34mUnable to run some program\033[0m\n");
-    }
-    else if(status == Verdict::TLE) {
-        send_client(cfd, "\033[91mTime Limit Exceeded\033[0m\n");
-    }
-    else if(status == Verdict::MLE) {
-        send_client(cfd, "\033[91mMemory Limit Exceeded\033[0m\n");
-    }
-    else if(status == Verdict::RUNTIME_ERROR) {
-        std::string msg;
-        if(exitsig.empty()) {
-            msg = "\033[91mProgram exited with unknown error\033[0m\n";
-            send_client(cfd, msg);
-            return;
-        }
-        int exitcode = std::stoi(exitsig); 
-        if(exitcode<0) {
-            msg = static_cast<std::string>("\033[91mProgram exited with exit code ")
-            + std::to_string(-exitcode) + static_cast<std::string>("\033[0m\n");     
-        }
-        else msg = (std::string)"\033[91m" + strsignal(exitcode) + static_cast<std::string>("\033[0m\n");
-        send_client(cfd, msg);
-    }
-    else if(status == Verdict::PROCESS_ERROR) {
-        send_client(cfd, "\033[34mProcess Error\033[0m\n");
-    }
-    else if(status == Verdict::WA) {
-        send_client(cfd, "\033[31mWrong Answer\033[0m\n");
-    }
-    else if(status == Verdict::AC) send_client(cfd, "\033[32mAccepted\033[0m\n");
-    else send_client(cfd, "\033[34mUnknown Error\033[0m\n");
-}
 
 
 //judge function

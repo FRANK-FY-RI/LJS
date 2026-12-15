@@ -10,11 +10,12 @@
 #include "../include/config.hpp"
 #include "../include/transmission_protocol.hpp"
 #include "../include/request_validator.hpp"
+#include "../include/response_protocol.hpp"
+
 
 int main(int argc, char *argv[]) {
     if(argc == 1) {
-        std::cout<<"Incorrect number of arguments. Expected: LJS <run|submit> <lab> <problem> <source>\n";
-
+        render_event(ResponseEvent{ResponseCode::BAD_ARG_COUNT, EVENT_FLAG_NONE, 0, 0});
         return 0;
     }
 
@@ -22,8 +23,8 @@ int main(int argc, char *argv[]) {
 
     auto request_error = validate_request(args);
     if(request_error) {
-        std::cout << *request_error;
-        return (args.size() == 1 && args[0] == "--help") ? 0 : 1;
+        render_event(ResponseEvent{*request_error, EVENT_FLAG_NONE, 0, 0});
+        return (*request_error == ResponseCode::HELP) ? 0 : 1;
     }
 
     std::error_code ec;
@@ -87,11 +88,17 @@ int main(int argc, char *argv[]) {
 
     shutdown(sfd, SHUT_WR);
 
-    //print the verdict from the judge
+    //decode and render events from the judge
     std::string resp;
     Verdict recv_status;
     while((recv_status = recvProtocol(sfd, resp)) == Verdict::SUCCESS) {
-        std::cout << resp << std::flush;
+        ResponseEvent ev{};
+        if (!decode_response_event(resp, ev)) {
+            std::cerr << "Received malformed response frame from server\n";
+            close(sfd);
+            return 1;
+        }
+        render_event(ev);
     }
     if(recv_status != Verdict::FAILURE) {
         perror("recv");

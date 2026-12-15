@@ -70,9 +70,13 @@ def recv_exact(s: socket.socket, n: int) -> bytes:
         buf.extend(chunk)
     return bytes(buf)
 
-def recv_protocol_all(s: socket.socket) -> str:
-    """Reads all length-prefixed frames from the server until EOF."""
-    parts = []
+RESPONSE_CODE_BAD_ARG_COUNT = 0x12
+RESPONSE_CODE_INVALID_IDENTIFIER = 0x14
+RESPONSE_CODE_EMPTY_SOURCE = 0x15
+
+def recv_response_events(s: socket.socket) -> List[tuple]:
+    """Reads all 12-byte binary ResponseEvent frames from the server until EOF."""
+    events = []
     while True:
         header = recv_exact(s, 4)
         if len(header) < 4:
@@ -81,8 +85,9 @@ def recv_protocol_all(s: socket.socket) -> str:
         payload = recv_exact(s, length)
         if len(payload) < length:
             break
-        parts.append(payload.decode(errors="replace"))
-    return "".join(parts)
+        if len(payload) >= 12:
+            events.append(struct.unpack("=BBHii", payload[:12]))
+    return events
 
 def get_descendants(pid: int) -> List[int]:
     """Recursively finds all descendant processes of a given PID."""
@@ -301,20 +306,20 @@ def run_suite():
     submit_and_verify("Compiler Bomb (OOM)", "COMPILER_BOMB", "Compilation error", global_baseline)
 
     print("\n--- 3. Protocol Attacks & Input Validation ---")
-    def socket_attack(name, args: List[str], expected):
+    def socket_attack(name, args: List[str], expected_code: int):
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.connect(SV_SOCK_ADDR)
         s.sendall(encode_protocol(args))
         s.shutdown(socket.SHUT_WR)
-        resp = recv_protocol_all(s)
+        events = recv_response_events(s)
         s.close()
-        actual = extract_exact_verdict(resp)
-        if actual == expected: print(f"\033[1;32m[PASS] {name}\033[0m")
-        else: print(f"\033[1;31m[FAIL] {name}: Expected '{expected}', got '{actual}'\033[0m")
+        codes = [ev[0] for ev in events]
+        if expected_code in codes: print(f"\033[1;32m[PASS] {name}\033[0m")
+        else: print(f"\033[1;31m[FAIL] {name}: Expected code 0x{expected_code:02x}, got {[hex(c) for c in codes]}\033[0m")
         
-    socket_attack("Missing Arguments", ["run", "1"], "Incorrect Number of Arguments")
-    socket_attack("Empty Source Code", ["run", "1", "1", ""], "Empty Source Code")
-    socket_attack("Path Traversal in Lab ID", ["run", "../1", "1", "int main() {}"], "Invalid Identifier")
+    socket_attack("Missing Arguments", ["run", "1"], RESPONSE_CODE_BAD_ARG_COUNT)
+    socket_attack("Empty Source Code", ["run", "1", "1", ""], RESPONSE_CODE_EMPTY_SOURCE)
+    socket_attack("Path Traversal in Lab ID", ["run", "../1", "1", "int main() {}"], RESPONSE_CODE_INVALID_IDENTIFIER)
 
     print("\n--- 4. Lifecycle & Disconnect Resilience ---")
     test_sandbox_id_lifecycle(global_baseline)

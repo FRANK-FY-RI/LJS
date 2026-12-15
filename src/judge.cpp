@@ -1,9 +1,59 @@
 #include "../include/judge.hpp"
 #include "../include/isolate_utils.hpp"
+#include "../include/response_protocol.hpp"
 #include <filesystem>
 #include <string>
 #include <cstdint>
 #include <fstream>
+
+namespace {
+
+Verdict send_verdict_event(int cfd, int32_t test_index, Verdict status) {
+    switch (status) {
+        case Verdict::AC:
+            return send_event(cfd, ResponseCode::AC, test_index, 0, EVENT_FLAG_TEST_CASE);
+        case Verdict::WA:
+            return send_event(cfd, ResponseCode::WA, test_index, 0, EVENT_FLAG_TEST_CASE);
+        case Verdict::TLE:
+            return send_event(cfd, ResponseCode::TLE, test_index, 0, EVENT_FLAG_TEST_CASE);
+        case Verdict::MLE:
+            return send_event(cfd, ResponseCode::MLE, test_index, 0, EVENT_FLAG_TEST_CASE);
+        case Verdict::CHILD_PROCESS_ERROR:
+            return send_event(cfd, ResponseCode::CHILD_PROCESS_ERROR, test_index, 0, EVENT_FLAG_TEST_CASE);
+        case Verdict::PROCESS_ERROR:
+            return send_event(cfd, ResponseCode::PROCESS_ERROR, test_index, 0, EVENT_FLAG_TEST_CASE);
+        case Verdict::RUNTIME_ERROR: {
+            if (exitsig.empty()) {
+                return send_event(cfd, ResponseCode::RUNTIME_ERROR, test_index, 0, EVENT_FLAG_TEST_CASE);
+            }
+            try {
+                const int code = std::stoi(exitsig);
+                if (code < 0) {
+                    return send_event(
+                        cfd,
+                        ResponseCode::RUNTIME_ERROR,
+                        test_index,
+                        static_cast<int32_t>(-code),
+                        EVENT_FLAG_TEST_CASE | EVENT_FLAG_RE_EXIT_CODE
+                    );
+                }
+                return send_event(
+                    cfd,
+                    ResponseCode::RUNTIME_ERROR,
+                    test_index,
+                    static_cast<int32_t>(code),
+                    EVENT_FLAG_TEST_CASE | EVENT_FLAG_RE_SIGNAL
+                );
+            } catch (...) {
+                return send_event(cfd, ResponseCode::RUNTIME_ERROR, test_index, 0, EVENT_FLAG_TEST_CASE);
+            }
+        }
+        default:
+            return send_event(cfd, ResponseCode::UNKNOWN_ERROR, test_index, 0, EVENT_FLAG_TEST_CASE);
+    }
+}
+
+} // namespace
 
 
 
@@ -39,26 +89,26 @@ Verdict judge(
     Isolate sandbox;
     Verdict isolate_init_status = sandbox.isolate_init();
     if(isolate_init_status != Verdict::SUCCESS) {
-        send_client(cfd, "Unable to Initialize a new sandbox\n");
+        send_event(cfd, ResponseCode::SANDBOX_INIT_ERROR);
         return Verdict::PROCESS_ERROR;
     }
 
     //Populate the sandbox
     //copy the binary into the sandbox
     if(copy_file(binary_file_path, sandbox.box_path) != Verdict::SUCCESS) {
-        send_client(cfd, "Unable to copy binary file into the sandbox\n"); 
+        send_event(cfd, ResponseCode::SANDBOX_COPY_ERROR, 0);
         return Verdict::PROCESS_ERROR;    
     }
     //copy the input file into the sandbox
     if(copy_file(input_file_path, sandbox.box_path) != Verdict::SUCCESS) {
-        send_client(cfd, "Unable to copy input file into the sandbox\n"); 
+        send_event(cfd, ResponseCode::SANDBOX_COPY_ERROR, 1);
         return Verdict::PROCESS_ERROR;
     }
  
     //run
     auto isolate_run_status = sandbox.isolate_run(binary_file, input_file);
     if(isolate_run_status == Verdict::CHILD_PROCESS_ERROR) {
-        send_client(cfd, "Unable to run the sandbox\n"); 
+        send_event(cfd, ResponseCode::SANDBOX_RUN_ERROR);
         return isolate_run_status;
     }  
 
@@ -68,7 +118,7 @@ Verdict judge(
     auto metadata_status = sandbox.metadata_verdict(metadata_file_path);
     rm(metadata_file_path);
     if(metadata_status == Verdict::PROCESS_ERROR) {
-        send_client(cfd, "Unable to open metadata file\n"); 
+        send_event(cfd, ResponseCode::METADATA_ERROR);
         return Verdict::PROCESS_ERROR;
     }
 
@@ -82,7 +132,7 @@ Verdict judge(
     //check the output and answer  
     auto diff_status = diff(answer_file_path, output_file_path);  
     if(diff_status == Verdict::PROCESS_ERROR) {
-        send_client(cfd, "Unable to open output or answer files\n");
+        send_event(cfd, ResponseCode::DIFF_ERROR);
         return Verdict::PROCESS_ERROR;
     } 
     else if(diff_status == Verdict::SUCCESS) return Verdict::AC;
@@ -98,7 +148,7 @@ Verdict runfn(int cfd, const std::string& tc_path, const std::string& source_cod
     Isolate sandbox;
     const auto isolate_init_status = sandbox.isolate_init();
     if(isolate_init_status != Verdict::SUCCESS) {
-        send_client(cfd, "Unable to Initialize a new sandbox\n");
+        send_event(cfd, ResponseCode::SANDBOX_INIT_ERROR);
         return Verdict::PROCESS_ERROR;
     }
 
@@ -117,15 +167,15 @@ Verdict runfn(int cfd, const std::string& tc_path, const std::string& source_cod
     auto compile_status = sandbox.isolate_compile(sandbox_source_code);
 
     if(compile_status.status == Verdict::CHILD_PROCESS_ERROR) {
-        send_client(cfd, "sandbox error: Unable to compile\n");
+        send_event(cfd, ResponseCode::SANDBOX_COMPILE_ERROR);
         return Verdict::CHILD_PROCESS_ERROR;
     } 
     else if(compile_status.status == Verdict::TLE) {
-        send_client(cfd, "Compilation Time Limit Exceeded\n");
+        send_event(cfd, ResponseCode::COMPILATION_TLE);
         return Verdict::TLE;
     }
     else if(compile_status.status != Verdict::SUCCESS) {
-        send_client(cfd, "Compilation error\n");
+        send_event(cfd, ResponseCode::COMPILATION_ERROR);
         return compile_status.status;
     }       
 
@@ -148,41 +198,22 @@ Verdict runfn(int cfd, const std::string& tc_path, const std::string& source_cod
         bool file_exists = false;
         if(access(input_file_path.c_str(), F_OK) == 0 ) file_exists = true;
         if(!file_exists) {
-            std::string verdict;
-
-            if ((i-1) == 0) {
-                verdict =
-                    "\033[1;34m────────────────────────\033[0m\n"
-                    "\033[1;34mNo Test cases found\033[0m\n"
-                    "\033[1;34m────────────────────────\033[0m\n";
-
+            if ((i - 1) == 0) {
                 final_verdict = Verdict::PROCESS_ERROR;
-            }
-            else if (ac == i - 1) {
-                verdict =
-                    "\033[1;32m────────────────────────\033[0m\n"
-                    "\033[1;32m✔ Accepted — " +
-                    std::to_string(ac) + "/" + std::to_string(i - 1) +
-                    " Passed\033[0m\n"
-                    "\033[1;32m────────────────────────\033[0m\n";
+                send_event(cfd, ResponseCode::NO_TEST_CASES);
             }
             else {
-                verdict =
-                    "\033[1;31m────────────────────────\033[0m\n"
-                    "\033[1;31m✘ Wrong Answer — " +
-                    std::to_string(ac) + "/" + std::to_string(i - 1) +
-                    " Passed\033[0m\n"
-                    "\033[1;31m────────────────────────\033[0m\n";
+                send_event(cfd, ResponseCode::FINAL_SUMMARY, ac, i - 1);
             }
 
-            send_client(cfd, verdict);
             rm(compile_status.binary_path);
             return final_verdict; 
         }
         if(access(answer_file_path.c_str(), F_OK) != 0) {
-            std::string msg = static_cast<std::string>("Answer file ") + 
-            std::to_string(i) + static_cast<std::string>(" not present\n");
-            if(send_client(cfd, msg) == Verdict::CONNECTION_ERROR) return Verdict::CONNECTION_ERROR;
+            if(send_event(cfd, ResponseCode::MISSING_ANSWER_FILE, i) == Verdict::CONNECTION_ERROR) {
+                rm(compile_status.binary_path);
+                return Verdict::CONNECTION_ERROR;
+            }
             i++;
             continue;
         }
@@ -196,15 +227,12 @@ Verdict runfn(int cfd, const std::string& tc_path, const std::string& source_cod
             answer_file_path
         );
          
-        std::string msg = static_cast<std::string>("Test ") + 
-        std::to_string(i) + static_cast<std::string>(": ");
-        if(send_client(cfd, msg) == Verdict::CONNECTION_ERROR) {
+        if(send_verdict_event(cfd, i, status) == Verdict::CONNECTION_ERROR) {
             rm(compile_status.binary_path);
             return Verdict::PROCESS_ERROR;
         }
         if(status == Verdict::AC) ac++;
         else if(final_verdict == Verdict::AC) final_verdict = status; 
-        error_msg(cfd, status); 
         i++; 
     } 
     return Verdict::SUCCESS;

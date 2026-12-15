@@ -11,10 +11,11 @@
 #include "../include/judge.hpp"
 #include "../include/verdict.hpp"
 #include "../include/request_validator.hpp"
+#include "../include/response_protocol.hpp"
 
 
 void new_connection(ClientContext client, const LJSdatabase& database) {
-    if(send_client(client.cfd, "\033[36mJudging...\033[0m\n") != Verdict::SUCCESS) {
+    if(send_event(client.cfd, ResponseCode::JUDGING) != Verdict::SUCCESS) {
         close(client.cfd);
         return;
     }
@@ -28,7 +29,7 @@ void new_connection(ClientContext client, const LJSdatabase& database) {
 
     std::vector<std::string> argv;
     if(Decoder(payload, argv) != Verdict::SUCCESS || argv.empty()) {
-        send_client(client.cfd, "Invalid request\n");
+        send_event(client.cfd, ResponseCode::INVALID_REQUEST);
         std::cout<<"Connection Ended\n";
         close(client.cfd);
         return;
@@ -36,7 +37,7 @@ void new_connection(ClientContext client, const LJSdatabase& database) {
 
     auto request_error = validate_request(argv);
     if(request_error) {
-        send_client(client.cfd, *request_error);
+        send_event(client.cfd, *request_error);
         std::cout<<"Connection Ended\n";
         close(client.cfd);
         return;
@@ -155,12 +156,12 @@ int main() {
             new_connection(client, database);
         }))
         {
-            send_client(cfd, "Server busy, please try again later\n");
+            send_event(cfd, ResponseCode::SERVER_BUSY);
             close(cfd);
             continue;
         }
 
-        send_client(cfd, "\033[36mIn queue...\033[0m\n");
+        send_event(cfd, ResponseCode::IN_QUEUE);
         enqueued_promise.set_value();
     } 
 
