@@ -191,3 +191,14 @@ Compile_Status Isolate::isolate_compile(const std::string &source_code_path) {
     rm(metadata_file_path);
     return compile_status; 
 }
+
+
+//Isolate Populate
+Verdict Isolate::isolate_populate(const std::vector<std::string_view> &file_paths) {
+
+    for(const auto file_path:file_paths) {
+        Verdict status = copy_file(file_path.data(), box_path);
+        if(status != Verdict::SUCCESS) return status;
+    }
+    return Verdict::SUCCESS;
+}

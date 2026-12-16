@@ -94,14 +94,12 @@ Verdict judge(
     }
 
     //Populate the sandbox
-    //copy the binary into the sandbox
-    if(copy_file(binary_file_path, sandbox.box_path) != Verdict::SUCCESS) {
-        send_event(cfd, ResponseCode::SANDBOX_COPY_ERROR, 0);
-        return Verdict::PROCESS_ERROR;    
-    }
-    //copy the input file into the sandbox
-    if(copy_file(input_file_path, sandbox.box_path) != Verdict::SUCCESS) {
-        send_event(cfd, ResponseCode::SANDBOX_COPY_ERROR, 1);
+    //copy the binary into the sandbox 
+    if(sandbox.isolate_populate({
+        binary_file_path,
+        input_file_path
+    }) != Verdict::SUCCESS) {
+        send_event(cfd, ResponseCode::SANDBOX_COPY_ERROR, 1); 
         return Verdict::PROCESS_ERROR;
     }
  
@@ -121,15 +119,12 @@ Verdict judge(
         send_event(cfd, ResponseCode::METADATA_ERROR);
         return Verdict::PROCESS_ERROR;
     }
-
-    //send the error to the client
     if(metadata_status != Verdict::SUCCESS) return metadata_status;
 
-    //copy the output file into temporary directory
-    const std::string output_file = (std::string)"out" + sandbox.box_id + ".txt";
-    const std::string output_file_path = sandbox.box_path + output_file; 
 
     //check the output and answer  
+    const std::string output_file = (std::string)"out" + sandbox.box_id + ".txt";
+    const std::string output_file_path = sandbox.box_path + output_file; 
     auto diff_status = diff(answer_file_path, output_file_path);  
     if(diff_status == Verdict::PROCESS_ERROR) {
         send_event(cfd, ResponseCode::DIFF_ERROR);

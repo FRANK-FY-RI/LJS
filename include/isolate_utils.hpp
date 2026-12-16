@@ -2,6 +2,7 @@
 #define __ISOLATE_UTILS_HPP
 
 #include <string>
+#include <string_view>
 #include "process_utils.hpp"
 #include "threadpool/threadsafe_queue.hpp"
 #include "verdict.hpp"
@@ -54,6 +55,10 @@ public:
 
     //Isolate Compilation
     Compile_Status isolate_compile(const std::string& source_code_path);
+
+
+    //Isolate Populate
+    Verdict isolate_populate(const std::vector<std::string_view>&);
 
 };
 
