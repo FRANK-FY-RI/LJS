@@ -7,11 +7,12 @@ LJS uses a persistent client-server architecture over UNIX domain sockets. Submi
 ## Features
 
 * **Persistent Client-Server Architecture** - A long-running `LJS_server` accepts requests from lightweight CLI clients over POSIX UNIX domain sockets.
-* **Concurrent Submission Handling** - A custom thread pool and thread-safe queue process multiple submissions concurrently.
-* **Sandboxed Compilation and Execution** - Both compilation and execution use IOI's `isolate` sandbox with resource limits.
-* **Resource Limits** - CPU time, memory, wall time, file size, and process-related resources are restricted to contain runaway or resource-intensive programs.
-* **Server-Side Request Validation** - The server validates command names, argument counts, lab/problem identifiers, and source paths before dispatching requests.
-* **Source File Validation** - Client credentials are obtained through `SO_PEERCRED`. Source paths are canonicalized, restricted to the client's home directory, and checked for regular-file type and ownership.
+* **Bounded Concurrent Scheduling** - A custom thread pool and bounded MPMC queue (`try_submit`) process submissions concurrently while rejecting overload bursts cleanly.
+* **Sandboxed Compilation and Execution** - Both `g++` compilation and binary execution run inside IOI's `isolate` (`--cg`) sandbox under strict CPU, wall-clock, and cgroup memory limits.
+* **Resource Limits** - CPU time, memory, wall time, file size, open descriptors, and process counts are restricted via `isolate` cgroups, `setrlimit`, and a process-group timeout watchdog.
+* **Inline Source Delivery & `SO_PEERCRED` Auth** - Clients read source files locally under their own OS permissions and transmit source bytes inline, while the server authenticates caller identity (`UID` → username) via `SO_PEERCRED` without accessing client filesystem paths.
+* **Shared Request Validation** - Client pre-flight checks and server ingress share a unified validator enforcing valid commands, argument counts, strict alphanumeric lab/problem identifiers, and non-empty source payloads.
+* **Compact Binary Response Protocol** - The server streams fixed 12-byte binary `ResponseEvent` frames over a length-prefixed wire protocol, keeping all ANSI formatting and verdict presentation in the client.
 * **Run & Submit Modes** - `run` tests against public example cases, while `submit` evaluates against the problem's test cases.
 * **Persistent Submissions** - SQLite stores submission metadata, including user, content-derived code ID, and final verdict.
 * **Persistent Source Storage** - Submitted source files are stored independently of the user's original filesystem path.
@@ -33,16 +34,15 @@ LJS separates request handling, concurrent scheduling, judging, sandboxed compil
 
 ## Security Model
 
-Security-sensitive validation is performed by the server rather than trusting the client.
+Security-sensitive validation and isolation are enforced by the server rather than trusting the client:
 
-1. The server obtains the connecting process credentials using `SO_PEERCRED`.
-2. The client's UID is resolved to its system user and home directory.
-3. The requested source path is canonicalized and verified to remain within that home directory.
-4. The source is checked to be a regular file owned by the authenticated UID.
-5. The server validates the command and its arguments before dispatching the request.
-6. Compilation and execution are performed inside an `isolate` sandbox under configured resource limits.
+1. The client reads the solution file locally under the invoking user's OS permissions and transmits the source code bytes inline—the server never resolves or opens client-supplied host filesystem paths, eliminating symlink escapes and TOCTOU file-swap races.
+2. The server authenticates the connecting process credentials (`UID`, `PID`) via `SO_PEERCRED`, resolves the system username, and applies socket read/write timeouts (`SO_RCVTIMEO` / `SO_SNDTIMEO`) to prevent stalled connections.
+3. Bounded queue backpressure (`try_submit`) rejects excess concurrent connections immediately with `SERVER_BUSY`.
+4. The server independently validates the command, strict alphanumeric lab and problem identifiers (preventing directory traversal into lab paths), and payload bounds (`MAX_PAYLOAD_SIZE`) before dispatching.
+5. Inline source bytes are staged directly inside an ephemeral `isolate --cg` box as `main.cpp`, and both compilation and per-test execution run inside `isolate` under cgroup memory, CPU, wall-time, process, and `setrlimit` limits.
 
-This prevents clients from submitting arbitrary filesystem paths or directly using the judge to execute unauthorized programs. Hidden test data and internal judging details are not intended to be exposed through client-facing error messages.
+Hidden test data and internal server paths are never exposed through client-facing `ResponseEvent` codes.
 
 ## Filesystem Layout
 
@@ -69,8 +69,8 @@ The following diagram shows the expected filesystem layout for configuring labs,
 LJS includes an automated robustness suite covering:
 
 - Resource exhaustion and compiler failures
-- Malformed protocol requests and missing arguments
-- Absolute and relative path traversal attempts
+- Malformed protocol frames, missing arguments, and empty source payloads
+- Path-traversal characters in lab and problem identifiers
 - Client disconnects during compilation and execution
 - SIGKILL of sandboxed descendant processes
 - Sandbox ID lifecycle and reuse
