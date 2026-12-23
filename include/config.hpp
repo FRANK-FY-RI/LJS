@@ -49,7 +49,7 @@ constexpr char SV_SOCK_ADDR[] = "/tmp/sv_sock_addr";
 constexpr int max_threads = 11;
 
 //Maximum number of queued jobs waiting for a worker thread
-constexpr size_t max_queue_size = 128;
+constexpr size_t max_queue_size = 1024;
 
 //Socket read/write timeout in seconds (prevents slowloris stalls)
 constexpr int SOCKET_TIMEOUT_SEC = 5;
