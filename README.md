@@ -64,20 +64,13 @@ The following diagram shows the expected filesystem layout for configuring labs,
   - Contains data accessible only to authorized users and the judge process.
   - Stores hidden test cases.
 
-## Robustness and Stress Testing
+## Testing and Benchmarking
 
-LJS includes an automated robustness suite covering:
+LJS uses **GoogleTest** for unit and integration testing, and **Google Benchmark** for concurrent stress/throughput testing:
 
-- Resource exhaustion and compiler failures
-- Malformed protocol frames, missing arguments, and empty source payloads
-- Path-traversal characters in lab and problem identifiers
-- Client disconnects during compilation and execution
-- SIGKILL of sandboxed descendant processes
-- Sandbox ID lifecycle and reuse
-- Concurrent submission load with 100 simultaneous requests
-- Post-test checks for leaked processes, threads, file descriptors, binaries, and sandbox state
-
-The suite verifies verdict handling as well as process and resource cleanup after failures and adversarial workloads.
+- **Unit tests (`tests/unit/`)**: `test_procUtils`, `test_sandbox`, and `test_judge` (run via `ctest -L unit`).
+- **Integration verdict tests (`tests/integration/test_sample_verdicts.cpp`)**: Connects to a running `LJS_server` and verifies exact binary `ResponseEvent` verdicts for all sample programs in `benchmark/sample_src/` (`AC`, `WA`, `TLE`, `MLE`, `SIGSEGV`, `SIGFPE`, `SIGABRT`, `CE`, `compiler_bomb`, and `fork_bomb`) (run via `ctest -L integration`).
+- **Concurrent stress benchmark (`benchmark/bench_concurrent.cpp`)**: Fires `50`–`1000` concurrent `AF_UNIX` requests against `LJS_server` and reports throughput, `completed`, `busy`, and `errors` counts (build with `-DCMAKE_BUILD_TYPE=Release -DLJS_BUILD_BENCHMARKS=ON`).
 
 ## Persistence
 
