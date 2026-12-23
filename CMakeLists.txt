@@ -75,3 +75,36 @@ target_link_libraries(test_judge PRIVATE sqlite3 GTest::gtest_main Threads::Thre
 add_test(NAME test_judge COMMAND test_judge)
 
 set_tests_properties(test_procUtils test_sandbox test_judge PROPERTIES LABELS "unit")
+
+# Integration tests (requires running LJS_server)
+add_executable(test_sample_verdicts
+    tests/integration/test_sample_verdicts.cpp
+    src/socket.cpp
+    src/transmission_protocol.cpp
+)
+target_include_directories(test_sample_verdicts PRIVATE include)
+target_compile_options(test_sample_verdicts PRIVATE -Wall -Wextra)
+target_compile_definitions(test_sample_verdicts PRIVATE
+    LJS_BENCH_SAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/benchmark/sample_src"
+)
+target_link_libraries(test_sample_verdicts PRIVATE GTest::gtest_main Threads::Threads)
+add_test(NAME test_sample_verdicts COMMAND test_sample_verdicts)
+set_tests_properties(test_sample_verdicts PROPERTIES LABELS "integration")
+
+# Benchmarks
+option(LJS_BUILD_BENCHMARKS "Build Google Benchmark suites" OFF)
+if(LJS_BUILD_BENCHMARKS)
+    find_package(benchmark REQUIRED)
+
+    add_executable(bench_concurrent
+        benchmark/bench_concurrent.cpp
+        src/socket.cpp
+        src/transmission_protocol.cpp
+    )
+    target_include_directories(bench_concurrent PRIVATE include)
+    target_compile_options(bench_concurrent PRIVATE -Wall -Wextra)
+    target_compile_definitions(bench_concurrent PRIVATE
+        LJS_BENCH_SAMPLE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/benchmark/sample_src"
+    )
+    target_link_libraries(bench_concurrent PRIVATE benchmark::benchmark Threads::Threads)
+endif()
