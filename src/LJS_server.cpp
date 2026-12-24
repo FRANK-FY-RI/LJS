@@ -87,6 +87,11 @@ int main() {
         return 1;
     }
 
+    if (chmod(SV_SOCK_ADDR, 0666) == -1) {
+        perror("server: chmod");
+        return 1;
+    }
+
     if(listen(sfd, BACKLOG) == -1) {
         perror("server: listen");
         return 1;
