@@ -4,3 +4,5 @@ code_storage/
 examples/
 build/
 build-bench/
+*.db-shm
+*.db-wal
