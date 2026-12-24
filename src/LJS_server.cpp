@@ -1,6 +1,5 @@
 #include <cerrno>
 #include <cstring>
-#include <future>
 #include <iostream>
 #include <signal.h>
 #include <sys/time.h>
@@ -153,11 +152,9 @@ int main() {
 
         std::cout<<"Connection Established with pid " <<client_pid<<'\n';
 
-        std::promise<void> enqueued_promise;
-        std::future<void> enqueued_fut = enqueued_promise.get_future();
+        send_event(cfd, ResponseCode::IN_QUEUE);
 
-        if(!pool.try_submit([client, &database, fut = std::move(enqueued_fut)]() mutable {
-            fut.wait();
+        if(!pool.try_submit([client, &database]() mutable {
             new_connection(client, database);
         }))
         {
@@ -166,8 +163,6 @@ int main() {
             continue;
         }
 
-        send_event(cfd, ResponseCode::IN_QUEUE);
-        enqueued_promise.set_value();
     } 
 
     return 0;
