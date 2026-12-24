@@ -1,10 +1,13 @@
 #include "../include/judge.hpp"
 #include "../include/isolate_utils.hpp"
 #include "../include/response_protocol.hpp"
-#include <filesystem>
-#include <string>
+#include <atomic>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
+#include <iostream>
+#include <string>
+#include <thread>
 
 namespace {
 
@@ -50,6 +53,52 @@ Verdict send_verdict_event(int cfd, int32_t test_index, Verdict status) {
         }
         default:
             return send_event(cfd, ResponseCode::UNKNOWN_ERROR, test_index, 0, EVENT_FLAG_TEST_CASE);
+    }
+}
+
+bool persist_source_file(
+    const std::string& code_id,
+    const std::string& source_code,
+    const std::filesystem::path& dest_path
+) {
+    namespace fs = std::filesystem;
+    static std::atomic<uint64_t> tmp_seq{0};
+
+    try {
+        fs::create_directories(dest_path.parent_path());
+
+        std::error_code ec;
+        if (fs::is_regular_file(dest_path, ec) && !ec) {
+            return true;
+        }
+
+        const uint64_t seq = tmp_seq.fetch_add(1, std::memory_order_relaxed);
+        const fs::path tmp_path = dest_path.string() + ".tmp." +
+            std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id())) +
+            "." + std::to_string(seq);
+
+        {
+            std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
+            if (!out) {
+                std::cerr << "[storage] unable to open temp file for code_id=" << code_id << '\n';
+                return false;
+            }
+            out.write(source_code.data(), static_cast<std::streamsize>(source_code.size()));
+            out.flush();
+            if (!out) {
+                std::cerr << "[storage] write failed for code_id=" << code_id << '\n';
+                out.close();
+                fs::remove(tmp_path, ec);
+                return false;
+            }
+        }
+
+        fs::rename(tmp_path, dest_path);
+        return true;
+    } catch (const fs::filesystem_error& e) {
+        std::cerr << "[storage] filesystem error for code_id=" << code_id
+                  << ": " << e.what() << '\n';
+        return false;
     }
 }
 
@@ -263,25 +312,39 @@ Verdict submit(ClientContext& client, const std::vector<std::string>& argv, cons
 
     namespace fs = std::filesystem;
     const std::string code_storage_path = persistent_code_dir + code_id + ".cpp";
-    fs::path destination_fs(code_storage_path);
+    const fs::path destination_fs(code_storage_path);
 
-    try {
-        fs::create_directories(destination_fs.parent_path());
-        std::ofstream out(code_storage_path, std::ios::binary | std::ios::trunc);
-        if(out) {
-            out.write(source_code.data(), static_cast<std::streamsize>(source_code.size()));
-        }
+    if (!persist_source_file(code_id, source_code, destination_fs)) {
+        send_event(client.cfd, ResponseCode::PERSISTENCE_ERROR);
+        return Verdict::PROCESS_ERROR;
     }
-    catch(const fs::filesystem_error& e) {}
 
-    database.submissions.insert_row({
-            {"user_id", client.username},
-            {"code_id", code_id},
-            {"verdict", verdict_to_string(verdict)}
+    const int db_rc = database.db.run_transaction([&]() -> int {
+        if (database.codes.insert_row({
+                {"code_id", code_id},
+                {"code", code_storage_path}
+            }, /*ignore_conflicts=*/true) != 0) {
+            std::cerr << "[db] failed to insert code_id=" << code_id
+                      << ": " << sqlite3_errmsg(database.db.handle()) << '\n';
+            return 1;
+        }
+        if (database.submissions.insert_row({
+                {"user_id", client.username},
+                {"code_id", code_id},
+                {"verdict", verdict_to_string(verdict)}
+            }) != 0) {
+            std::cerr << "[db] failed to insert submission for user=" << client.username
+                      << " code_id=" << code_id
+                      << ": " << sqlite3_errmsg(database.db.handle()) << '\n';
+            return 1;
+        }
+        return 0;
     });
-    database.codes.insert_row({
-            {"code_id", code_id},
-            {"code", code_storage_path}
-    });
+
+    if (db_rc != 0) {
+        send_event(client.cfd, ResponseCode::PERSISTENCE_ERROR);
+        return Verdict::PROCESS_ERROR;
+    }
+
     return verdict;
 }

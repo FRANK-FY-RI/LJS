@@ -46,11 +46,16 @@ void Table::display_table() const {
     std::cout<<"Total No.of records: "<<records<<'\n';
 }
 
-int Table::insert_row(const std::vector<std::pair<std::string, std::string>>& values) const {
+int Table::insert_row(
+    const std::vector<std::pair<std::string, std::string>>& values,
+    bool ignore_conflicts
+) const {
 
     if(values.empty()) return 1;
 
-    std::string stmt = "INSERT INTO " + table_name + " (";
+    std::string stmt = ignore_conflicts
+        ? ("INSERT OR IGNORE INTO " + table_name + " (")
+        : ("INSERT INTO " + table_name + " (");
     // Column names
     for (size_t i = 0; i < values.size(); ++i) {
         if (i) stmt += ", ";
@@ -82,9 +87,9 @@ int Table::insert_row(const std::vector<std::pair<std::string, std::string>>& va
     for(size_t i = 0; i<values.size(); i++) {
         if(sqlite3_bind_text(
                     sql,
-                    i+1,
-                    values[i].second.c_str(),
-                    -1,
+                    static_cast<int>(i + 1),
+                    values[i].second.data(),
+                    static_cast<int>(values[i].second.size()),
                     SQLITE_TRANSIENT
                     ) != SQLITE_OK)
         {

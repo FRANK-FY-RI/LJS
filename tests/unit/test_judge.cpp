@@ -1,7 +1,12 @@
 #include <gtest/gtest.h>
 #include <algorithm>
+#include <atomic>
 #include <cctype>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "../../include/judge.hpp"
@@ -108,4 +113,107 @@ TEST(ResponseProtocolTest, RejectsTruncatedAndAcceptsExtendedPayloads) {
     EXPECT_EQ(decoded.flags, EVENT_FLAG_NONE);
     EXPECT_EQ(decoded.arg1, 0);
     EXPECT_EQ(decoded.arg2, 0);
+}
+
+// --- Database persistence & transactions ---
+
+class DatabasePersistenceTest : public ::testing::Test {
+protected:
+    std::filesystem::path tmp_dir;
+    std::filesystem::path db_path;
+    std::filesystem::path schema_path;
+
+    void SetUp() override {
+        std::string tmpl = (std::filesystem::temp_directory_path() / "ljs_db_test_XXXXXX").string();
+        char* created = mkdtemp(tmpl.data());
+        ASSERT_NE(created, nullptr);
+        tmp_dir = created;
+        db_path = tmp_dir / "test.db";
+        schema_path = tmp_dir / "schema.sql";
+
+        std::ofstream out(schema_path);
+        out << "CREATE TABLE IF NOT EXISTS submissions ("
+               "submissions_id INTEGER PRIMARY KEY, "
+               "user_id TEXT, code_id TEXT, verdict TEXT);\n"
+               "CREATE TABLE IF NOT EXISTS codes ("
+               "code_id TEXT PRIMARY KEY, code TEXT);\n";
+    }
+
+    void TearDown() override {
+        std::error_code ec;
+        if (!tmp_dir.empty()) std::filesystem::remove_all(tmp_dir, ec);
+    }
+
+    int count_rows(const Database& db, const std::string& table) {
+        sqlite3_stmt* stmt = nullptr;
+        const std::string q = "SELECT COUNT(*) FROM " + table;
+        EXPECT_EQ(sqlite3_prepare_v2(db.handle(), q.c_str(), -1, &stmt, nullptr), SQLITE_OK);
+        int count = -1;
+        if (sqlite3_step(stmt) == SQLITE_ROW) {
+            count = sqlite3_column_int(stmt, 0);
+        }
+        sqlite3_finalize(stmt);
+        return count;
+    }
+};
+
+TEST_F(DatabasePersistenceTest, TransactionCommitsAndRollsBackAtomically) {
+    Database db(db_path.string());
+    ASSERT_EQ(db.schema_init(schema_path.string()), 0);
+    LJSdatabase ljs_db(db, "submissions", "codes");
+
+    // Duplicate code_id succeeds with ignore_conflicts=true
+    ASSERT_EQ(db.run_transaction([&]() {
+        if (ljs_db.codes.insert_row({{"code_id", "abc"}, {"code", "/tmp/abc.cpp"}}, true) != 0) return 1;
+        if (ljs_db.submissions.insert_row({{"user_id", "u1"}, {"code_id", "abc"}, {"verdict", "AC"}}) != 0) return 1;
+        return 0;
+    }), 0);
+
+    ASSERT_EQ(db.run_transaction([&]() {
+        if (ljs_db.codes.insert_row({{"code_id", "abc"}, {"code", "/tmp/abc.cpp"}}, true) != 0) return 1;
+        if (ljs_db.submissions.insert_row({{"user_id", "u2"}, {"code_id", "abc"}, {"verdict", "WA"}}) != 0) return 1;
+        return 0;
+    }), 0);
+
+    EXPECT_EQ(count_rows(db, "codes"), 1);
+    EXPECT_EQ(count_rows(db, "submissions"), 2);
+
+    // Failed transaction rolls back partial insert
+    ASSERT_NE(db.run_transaction([&]() {
+        if (ljs_db.codes.insert_row({{"code_id", "xyz"}, {"code", "/tmp/xyz.cpp"}}, true) != 0) return 1;
+        return 1; // force failure before commit
+    }), 0);
+
+    EXPECT_EQ(count_rows(db, "codes"), 1);
+    EXPECT_EQ(count_rows(db, "submissions"), 2);
+}
+
+TEST_F(DatabasePersistenceTest, ConcurrentTransactionsSucceedWithoutContentionErrors) {
+    Database db(db_path.string());
+    ASSERT_EQ(db.schema_init(schema_path.string()), 0);
+    LJSdatabase ljs_db(db, "submissions", "codes");
+
+    constexpr int num_threads = 8;
+    constexpr int per_thread = 15;
+    std::atomic<int> failures{0};
+    std::vector<std::thread> workers;
+
+    for (int t = 0; t < num_threads; ++t) {
+        workers.emplace_back([&, t]() {
+            for (int i = 0; i < per_thread; ++i) {
+                const std::string cid = "code_" + std::to_string(i % 5);
+                const int rc = db.run_transaction([&]() {
+                    if (ljs_db.codes.insert_row({{"code_id", cid}, {"code", "/tmp/" + cid + ".cpp"}}, true) != 0) return 1;
+                    if (ljs_db.submissions.insert_row({{"user_id", "u" + std::to_string(t)}, {"code_id", cid}, {"verdict", "AC"}}) != 0) return 1;
+                    return 0;
+                });
+                if (rc != 0) ++failures;
+            }
+        });
+    }
+    for (auto& w : workers) w.join();
+
+    EXPECT_EQ(failures.load(), 0);
+    EXPECT_EQ(count_rows(db, "codes"), 5);
+    EXPECT_EQ(count_rows(db, "submissions"), num_threads * per_thread);
 }

@@ -47,6 +47,7 @@ enum class ResponseCode : uint8_t {
     DIFF_ERROR            = 0x45,
     CHILD_PROCESS_ERROR   = 0x46,
     PROCESS_ERROR         = 0x47,
+    PERSISTENCE_ERROR     = 0x48,
     UNKNOWN_ERROR         = 0x4F
 };
 
@@ -246,6 +247,9 @@ inline void render_event(const ResponseEvent& ev) {
             break;
         case ResponseCode::PROCESS_ERROR:
             std::cout << "\033[34mProcess Error\033[0m\n";
+            break;
+        case ResponseCode::PERSISTENCE_ERROR:
+            std::cout << "  \033[1;34m[ERR]\033[0m Unable to save submission\n";
             break;
         case ResponseCode::UNKNOWN_ERROR:
             std::cout << "\033[34mUnknown Error\033[0m\n";

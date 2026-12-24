@@ -3,10 +3,13 @@
 
 
 #include "../../third_party/sqlite3/sqlite3.h"
+#include <functional>
+#include <mutex>
 #include <string>
 
 class Database{
     sqlite3 *db = nullptr;
+    mutable std::mutex mtx;
 public:
     //Constructor creates a new database or connects to an existing one if already exists
     Database(const std::string& database_name); 
@@ -31,6 +34,12 @@ public:
     Returns 0 on success and 1 otherwise
     */
     int schema_init(const std::string& file_path) const;
+
+    /*
+    Execute a series of operations atomically inside a serialized SQLite transaction.
+    Returns 0 on commit success and 1 on failure (automatically rolled back).
+    */
+    int run_transaction(const std::function<int()>& fn) const;
 };
 
 #endif
